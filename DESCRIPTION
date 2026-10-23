@@ -40,6 +40,7 @@ Imports:
     stats,
     terra
 Suggests:
+    arrow,
     ComplexHeatmap (>= 1.20.0),
     ggalluvial,
     ggdendro,
@@ -49,6 +50,8 @@ Suggests:
     ggsci,
     GiottoData,
     htmlwidgets,
+    jsonlite,
+    nanoarrow,
     networkD3,
     NineteenEightyR,
     nord,
@@ -95,6 +98,9 @@ Collate:
     'plot_ridge.R'
     'plot_sankey.R'
     'plot_scatter.R'
+    'plot_spec.R'
+    'plot_spec_render.R'
+    'plot_spec_resolve.R'
     'plot_violin.R'
     'suite_reexports.R'
     'vis_spatial_gg.R'

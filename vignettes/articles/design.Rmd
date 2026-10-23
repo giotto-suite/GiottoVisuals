@@ -389,6 +389,56 @@ covering more than it does, and the scope is visible in the call that produced
 the figure. So the constraint is applied only where the frame itself makes an
 outside sample meaningless.
 
+## Plot Spec {#plot-spec}
+
+`plotSpec()` describes a plot without drawing it, and separates the three steps
+that entry functions interleave (see [Package Layers](#package-layers)):
+
+```
+plotSpec() + specLayer(...)        what to draw: marks, channels, scales
+    -> resolveSpec(gobject, spec)  fetch + prepare, engine-independent
+    -> renderSpec(x, engine = )    translate, or hand the tables on
+```
+
+**The spec holds references, never data or a gobject.** Each channel is a
+*field* (a name plus its svkey location), a *constant*, or a *supplied
+vector* keyed by cell ID. Fields and constants are plain values, so a spec can
+be written out and resolved later against another object, view or space. A
+supplied vector is the one thing that breaks this, and is accepted for
+convenience.
+
+**The vocabulary is Vega-Lite's** — marks, channels (`color`, `opacity`,
+`text`), field types (`quantitative` / `nominal` / `ordinal`), scale types
+(`linear` / `log` / `sqrt` / `symlog`) and field predicates for `filter`.
+Translating to Vega-Lite is then mechanical, and ggplot maps onto it about as
+directly. New marks or channels should take the Vega-Lite name.
+
+**Everything an engine needs is decided in `resolveSpec()`**, before an engine
+is chosen: one `spatValues(svkey = list(...))` call per spat_unit/feat_type,
+field types, scale domains and colours. Engines only translate, which is what
+keeps ggplot and Vega-Lite output in agreement (the tests compare colours).
+Colours come from the same palette options as the rest of the package
+([Palette defaults](#palette-defaults)).
+
+**Numeric cell metadata with few integer values is read as nominal**, because
+cluster labels are stored as numbers. This applies only to cell metadata: raw
+counts are integer-valued with few levels too. Which slot a name came from
+follows `spatValues()`'s search order (expression first). The choice is
+reported each time and `specField(type = )` overrides it.
+
+**Endings.** `"ggplot"` returns through `plot_output_handler()`. `"vegalite"`
+writes data inline or as JSON files beside the spec (relative URLs, which
+resolve against the page that loads the spec). `"data.table"`,
+`"arrowstream"` and `"parquet"` hand on the prepared tables for engines
+outside R — the same tables the R engines draw from, before layer filters.
+
+**Not yet covered:** polygon, image and network layers; aggregation transforms
+(e.g. cluster-centre labels); `giottoMulti`; a references-only resolve mode
+for engines that read the store themselves (Rust over parquet), so that R does
+not pull the data at all. Prior sketches of the same idea live on the
+unmerged `comp2` (`gplotData`, layer classes) and `scatter` (input sorting)
+branches.
+
 ## Design Decisions
 
 ### Plot functions are closures, not generics
