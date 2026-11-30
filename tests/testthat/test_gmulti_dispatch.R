@@ -217,3 +217,46 @@ test_that("a space reaches the panel, not just the panel set", {
     drawn <- p$layers[[1L]]$data
     expect_equal(sort(drawn$sdimx), sort(native$sdimx + 100))
 })
+
+
+# panels read the multi through a view ##########################################
+
+# A one-sample panel set makes the composite a single ggplot, so the cells it
+# drew are readable off `$data`.
+.drawn_ids <- function(mg, ...) {
+    p <- spatPlot2D(mg, ..., show_plot = FALSE, return_plot = TRUE,
+        save_plot = FALSE)
+    p$layers[[1L]]$data$cell_ID
+}
+
+test_that("a panel draws only the multi's subset", {
+    mg <- .mk_mg_spatial()
+    mg <- suppressMessages(GiottoClass::subset(mg,
+        cells = paste0("A::c", 1:5)))
+    expect_setequal(.drawn_ids(mg, samples = "A"), paste0("c", 1:5))
+})
+
+test_that("a view filtering on a joint-only column narrows the panel", {
+    mg <- .mk_mg_spatial()
+    ids <- GiottoClass::spatIDs(mg)
+    # not named `grp`: a view inlines caller variables when it is recorded
+    labels <- rep(1:2, length.out = length(ids))
+    mg <- GiottoClass::addCellMetadata(mg, by_column = TRUE,
+        column_cell_ID = "cell_ID",
+        new_metadata = data.frame(cell_ID = ids, grp = labels))
+    mg <- GiottoClass::subset(mg, grp == 1, view = "g1")
+    want <- sub("^A::", "", ids[labels == 1 & startsWith(ids, "A::")])
+    expect_setequal(.drawn_ids(mg, samples = "A", view = "g1"), want)
+})
+
+test_that("a sample left with no cells is skipped, or refused when asked for", {
+    mg <- .mk_mg_spatial()
+    mg <- suppressMessages(GiottoClass::subset(mg,
+        cells = c(paste0("A::c", 1:5), paste0("C::c", 1:3))))
+    expect_message(
+        p <- spatPlot2D(mg, show_plot = FALSE, return_plot = TRUE,
+            save_plot = FALSE),
+        "skipping sample\\(s\\) with no cells left: B")
+    expect_identical(length(p$layers), 2L)
+    expect_error(.drawn_ids(mg, samples = "B"), "no cells left")
+})
