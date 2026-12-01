@@ -46,6 +46,90 @@ NULL
 # from the joint level) sliced to that sample's contributions. Uses
 # only exported GiottoClass APIs; no `:::` into internals.
 
+# Panels are the multi read through a view, so the frozen subset, the named
+# view and the panel's samples all apply through the same resolution as every
+# other read, and never off the raw children. `samples` is a quick way to a
+# per-sample view: a scratch view is set up on a local copy -- the named
+# view's steps plus a sample step -- as spatInSituPlot's window is. View and
+# space resolve on the multi, before the loop: a panel child is a plain
+# giotto with no sample name to scope a space by.
+#
+# One resolve covers every panel. Resolving per panel instead measured the
+# same time and peak memory (4 and 8 samples, with and without a crop), and
+# would evaluate the view once per panel.
+#
+# A sample the subset or view left with no cells is skipped, as the multi's
+# reads skip it, and a message names it; one asked for by name (`explicit`)
+# is an error instead, since there is nothing to draw for it.
+#
+# Returns list(gobject = the resolved multi, samples = the panels to draw).
+#' @keywords internal
+#' @noRd
+.gg_resolve_panels <- function(gobject, view, space, samples,
+                               spat_unit = NULL, feat_type = NULL,
+                               explicit = FALSE) {
+    taken <- GiottoClass::giottoViews(gobject)
+    nm <- ".panel"
+    i <- 1L
+    while (nm %in% taken) {
+        nm <- sprintf(".panel%d", i)
+        i <- i + 1L
+    }
+    if (!is.null(view)) {
+        GiottoClass::giottoView(gobject, nm) <-
+            GiottoClass::giottoView(gobject, view)
+    }
+
+    gobject <- subset(gobject, samples = samples, view = nm)
+    out <- GiottoClass::resolveRecipe(gobject, view = nm, space = space,
+        spat_unit = spat_unit, feat_type = feat_type)
+    # a sample step in `view` may exclude a requested sample; drawing
+    # nothing for it silently is too subtle
+    bad <- setdiff(samples, names(out@objects))
+    if (length(bad) > 0L) {
+        stop(sprintf(paste(
+            "[gmulti dispatch] sample(s) '%s' were filtered out by",
+            "the applied view; cannot render panels for them.",
+            sep = " "
+        ), paste(bad, collapse = ", ")), call. = FALSE)
+    }
+
+    emptied <- samples[.gg_emptied(out, samples, spat_unit)]
+    if (length(emptied) > 0L) {
+        if (isTRUE(explicit) || length(emptied) == length(samples)) {
+            stop(sprintf(paste(
+                "[gmulti dispatch] sample(s) '%s' have no cells left under",
+                "the multi's subset or the view, so there is nothing to",
+                "draw for them."
+            ), paste(emptied, collapse = ", ")), call. = FALSE)
+        }
+        message(sprintf(
+            "[gmulti dispatch] skipping sample(s) with no cells left: %s",
+            paste(emptied, collapse = ", ")))
+        samples <- setdiff(samples, emptied)
+    }
+    list(gobject = out, samples = samples)
+}
+
+# Which panel samples hold no cells after resolving, read off each child's
+# spatial locations under its own name for the spat_unit. A child with no
+# locations at all is not "emptied"; the plot reports that itself.
+#' @keywords internal
+#' @noRd
+.gg_emptied <- function(gobject, samples, spat_unit = NULL) {
+    su <- spat_unit %null% GiottoClass::set_default_spat_unit(gobject)
+    if (is.null(su)) return(rep(FALSE, length(samples)))
+    map <- GiottoClass::gmultiMapping(gobject, "spat_unit")[[su]]
+    vapply(samples, function(s) {
+        child_su <- if (is.null(map)) su else unname(map[s])
+        if (is.na(child_su)) return(FALSE)
+        sl <- tryCatch(GiottoClass::getSpatialLocations(gobject@objects[[s]],
+            spat_unit = child_su, output = "data.table"),
+            error = function(e) NULL)
+        !is.null(sl) && nrow(sl) == 0L
+    }, logical(1L), USE.NAMES = FALSE)
+}
+
 #' @keywords internal
 #' @noRd
 .gg_multi_dispatch_spatial <- function(
@@ -61,30 +145,13 @@ NULL
             call. = FALSE)
     }
 
+    explicit <- !is.null(samples) && !identical(samples, ":all:")
     samples <- .resolve_samples(gobject, samples, space, child_names)
-
-    # View and space apply once across the multi, before the panel loop: a
-    # panel child is a plain giotto with no sample name to scope a space by.
-    if (!is.null(view) || !is.null(space)) {
-        gobject <- GiottoClass::resolveRecipe(gobject, view = view,
-            space = space, spat_unit = named$spat_unit,
-            feat_type = named$feat_type)
-        # a sample step in `view` may have narrowed children; reconcile
-        # `samples` to the survivors. If a caller-supplied sample didn't
-        # survive view narrowing, that's an error (silent drop is too
-        # subtle).
-        survivors <- names(gobject@objects)
-        bad <- setdiff(samples, survivors)
-        if (length(bad) > 0L) {
-            stop(sprintf(paste(
-                "[gmulti dispatch] sample(s) '%s' were filtered out by",
-                "the applied view; cannot render panels for them.",
-                "Surviving samples: %s",
-                sep = " "
-            ), paste(bad, collapse = ", "),
-                paste(survivors, collapse = ", ")), call. = FALSE)
-        }
-    }
+    panels <- .gg_resolve_panels(gobject, view, space, samples,
+        spat_unit = named$spat_unit, feat_type = named$feat_type,
+        explicit = explicit)
+    gobject <- panels$gobject
+    samples <- panels$samples
 
     # Title composition: user-supplied prefix + sample name as suffix.
     # Only applied when the plot function actually accepts a `title`
