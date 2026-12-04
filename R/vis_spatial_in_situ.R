@@ -172,7 +172,8 @@ spatInSituPlotPoints <- function(
     # set polygon_feat_type -- resolved BEFORE any narrowing, both because
     # the window below needs a spat_unit to take its extent from and because
     # which polygon sets exist is not a thing a view should be able to change
-    avail_poly_names <- list_spatial_info_names(gobject = gobject)
+    avail_poly_names <- objManifest(gobject, slots = "spatial_info",
+        output = "data.table")$name
     if (polygon_feat_type == "cell" &&
         !"cell" %in% avail_poly_names) {
         polygon_feat_type <- spat_unit
