@@ -184,10 +184,8 @@
 
     if (is.null(spat_loc_name)) {
         if (!is.null(slot(gobject, "spatial_locs"))) {
-            spat_loc_name <- list_spatial_locations_names(
-                gobject,
-                spat_unit = spat_unit
-            )[[1]]
+            spat_loc_name <- objManifest(gobject, slots = "spatial_locs",
+                spat_unit = spat_unit, output = "data.table")$name[[1]]
         } else {
             spat_loc_name <- NULL
             message("No spatial locations have been found")
@@ -1194,11 +1192,11 @@ spatDeconvPlot <- function(
     ## dimension reduction ##
     # test if dimension reduction was performed
 
-    dim_red_names <- list_dim_reductions_names(
-        gobject = gobject, data_type = "cells",
+    dim_red_names <- objManifest(gobject,
+        slots = "dimension_reduction", reduction = "cells",
         spat_unit = spat_unit, feat_type = feat_type,
-        dim_type = dim_reduction_to_use
-    )
+        reduction_method = dim_reduction_to_use, output = "data.table"
+    )$name
 
     if (!dim_reduction_name %in% dim_red_names) {
         stop(
@@ -2566,10 +2564,8 @@ spatFeatPlot2D_single <- function(
     ## extract cell locations
     if (is.null(spat_loc_name)) {
         if (!is.null(slot(gobject, "spatial_locs"))) {
-            spat_loc_name <- list_spatial_locations_names(
-                gobject,
-                spat_unit = spat_unit
-            )[[1]]
+            spat_loc_name <- objManifest(gobject, slots = "spatial_locs",
+                spat_unit = spat_unit, output = "data.table")$name[[1]]
         } else {
             spat_loc_name <- NULL
             warning("No spatial locations have been found")
