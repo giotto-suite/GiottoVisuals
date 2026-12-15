@@ -27,6 +27,13 @@ test_that("channels are sorted into fields, constants and vectors", {
             opacity = "value", fill = "vector", y = "field"))
     expect_identical(l$encoding$y$field$key,
         list(dim_reduction_to_use = "umap"))
+
+    # an svkey's item name goes back to its slot's param
+    l <- specLayer("point",
+        x = GiottoClass::svkey("Gene_1", expression_values = "raw"),
+        y = GiottoClass::svkey("leiden_clus", slot = "cell_metadata"))
+    expect_identical(l$encoding$x$field$key, list(expression_values = "raw"))
+    expect_identical(l$encoding$y$field$key, list(slot = "cell_metadata"))
 })
 
 test_that("bare names are fields, never variables; !! injects", {
