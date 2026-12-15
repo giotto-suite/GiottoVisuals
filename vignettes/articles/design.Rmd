@@ -300,8 +300,8 @@ which appear routinely as spatial-enrichment and cluster column names.
 This is a **pixel** budget, not a row budget. It reduces the resolution the
 points are rasterized into; it does not reduce the number of rows fetched, and
 it only applies once the caller has already selected a scattermore method.
-There is currently no row-count guard anywhere in the data path — see
-[Planned Work](#planned-work).
+The plot functions have no row-count guard — see [Planned Work](#planned-work).
+`renderSpec()`'s ggplot engine has one (see [Plot Spec](#plot-spec)).
 
 Image resolution has a separate budget: `auto_image_resample()` uses
 `giotto.plot_img_max_sample` (default `5e5`) and `terra::window()` to avoid
@@ -469,8 +469,16 @@ threshold) is left to fastplotR's `backend = "auto"`, and guide placement to
 its defaults. Channels fastplotR has no equivalent for (mapped size or
 opacity, point borders, facets, a plot title) are refused, not dropped.
 
-**Not yet covered:** rasterizing large point layers (when to switch is still
-open); polygon, image and network layers; aggregation transforms
+**When points rasterize** follows fastplotR's `backend = "auto"`: one switch
+for the whole plot, on the points it actually draws (after filters, background
+included), at a threshold from an option (`giotto.plot_raster_threshold`,
+1e5), overridable per call (`engine_param$points`), and reported when it
+fires. 1e5 is where a PNG costs the same either way; a vector PDF of that
+many points is already ~5.5 MB against ~0.9 MB rasterized. The fastplotR
+engine leaves the decision to fastplotR. Rasterized points are plain dots, so
+a border, a shape or a mapped size is refused rather than dropped.
+
+**Not yet covered:** polygon, image and network layers; aggregation transforms
 (e.g. cluster-centre labels); `giottoMulti`; a references-only resolve mode
 for engines that read the store themselves (Rust over parquet), so that R does
 not pull the data at all. Prior sketches of the same idea live on the

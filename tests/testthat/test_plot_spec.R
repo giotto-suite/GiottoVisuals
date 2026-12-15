@@ -347,6 +347,34 @@ test_that("an engine refuses marks it cannot draw before fetching", {
         "cannot draw mark\\(s\\): bar")
 })
 
+test_that("ggplot rasterizes points past the threshold, same colours", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    r <- .resolve(g, .spatial(color = "leiden_clus",
+        filter = list(field = "leiden_clus", oneOf = 1:3), background = list()))
+    geoms <- function(p) vapply(p$layers,
+        function(l) class(l$geom)[[1L]], character(1L), USE.NAMES = FALSE)
+
+    vec <- renderSpec(r)
+    expect_identical(geoms(vec), c("GeomPoint", "GeomPoint"))
+    # the count is every point drawn, background included
+    expect_message(ras <- renderSpec(r,
+        engine_param = list(raster_threshold = 624)),
+        "624 drawn points >= raster_threshold 624")
+    expect_identical(geoms(ras), c("GeomScattermore", "GeomScattermore"))
+    expect_identical(
+        ggplot2::ggplot_build(ras)$data[[2]]$colour,
+        ggplot2::ggplot_build(vec)$data[[2]]$fill)
+
+    expect_identical(geoms(renderSpec(r, engine_param = list(
+        points = "vector", raster_threshold = 1))), c("GeomPoint", "GeomPoint"))
+    expect_identical(geoms(renderSpec(r, engine_param = list(
+        points = "raster"))), c("GeomScattermore", "GeomScattermore"))
+    expect_error(renderSpec(.resolve(g, .spatial(size = "Gna12")),
+        engine_param = list(points = "raster")),
+        "cannot draw `size`")
+})
+
 test_that("fastplotR gets the ggplot colours, per point", {
     skip_if_no_mini()
     skip_if_not_installed("fastplotR")
@@ -354,8 +382,10 @@ test_that("fastplotR gets the ggplot colours, per point", {
     r <- .resolve(g, .spatial(color = "Gna12"))
     gg_cols <- ggplot2::ggplot_build(renderSpec(r))$data[[1]]$fill
     f <- tempfile(fileext = ".png")
-    cv <- suppressMessages(renderSpec(r, engine = "fastplotr",
-        engine_param = list(file = f, backend = "fastplotR")))
+    # fastplotR cannot refit a canvas without a dataset around its guide
+    # band, and warns that the geometry is squeezed
+    cv <- suppressWarnings(suppressMessages(renderSpec(r, engine = "fastplotr",
+        engine_param = list(file = f, backend = "fastplotR"))))
     expect_s3_class(cv, "sp_canvas")
     expect_identical(toupper(cv$layers[[1]]$col), toupper(gg_cols))
     expect_true(file.exists(f))
