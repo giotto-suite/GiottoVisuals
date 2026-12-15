@@ -68,7 +68,7 @@ Suggests:
     rmarkdown
 Remotes:
     giotto-suite/GiottoUtils@dev,
-    giotto-suite/GiottoClass@gsource
+    giotto-suite/GiottoClass@dev
 Config/testthat/edition: 3
 Collate: 
     'aux_defaults.R'
