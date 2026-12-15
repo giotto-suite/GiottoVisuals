@@ -43,6 +43,7 @@ Imports:
 Suggests:
     arrow,
     ComplexHeatmap (>= 1.20.0),
+    fastplotR,
     ggalluvial,
     ggdendro,
     ggforce,

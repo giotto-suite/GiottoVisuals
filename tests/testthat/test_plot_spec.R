@@ -342,6 +342,34 @@ test_that("an engine refuses marks it cannot draw before fetching", {
     # not a giotto object: the check must run before anything is resolved
     expect_error(renderSpec(list(), s, engine = "vegalite"),
         "cannot draw mark\\(s\\): violin")
+    s <- plotSpec() + specLayer("bar", x = "leiden_clus")
+    expect_error(renderSpec(list(), s, engine = "fastplotr"),
+        "cannot draw mark\\(s\\): bar")
+})
+
+test_that("fastplotR gets the ggplot colours, per point", {
+    skip_if_no_mini()
+    skip_if_not_installed("fastplotR")
+    g <- .spec_mini()
+    r <- .resolve(g, .spatial(color = "Gna12"))
+    gg_cols <- ggplot2::ggplot_build(renderSpec(r))$data[[1]]$fill
+    f <- tempfile(fileext = ".png")
+    cv <- suppressMessages(renderSpec(r, engine = "fastplotr",
+        engine_param = list(file = f, backend = "fastplotR")))
+    expect_s3_class(cv, "sp_canvas")
+    expect_identical(toupper(cv$layers[[1]]$col), toupper(gg_cols))
+    expect_true(file.exists(f))
+})
+
+test_that("fastplotR refuses what it cannot draw", {
+    skip_if_no_mini()
+    skip_if_not_installed("fastplotR")
+    g <- .spec_mini()
+    fp <- function(s) renderSpec(.resolve(g, s), engine = "fastplotr")
+    expect_error(fp(.spatial(size = "Gna12")), "cannot draw a mapped `size`")
+    expect_error(fp(.spatial(strokeWidth = 1)), "no point borders")
+    expect_error(fp(.spatial(shape = "triangle-down")), "draws the shapes")
+    expect_error(fp(.spatial() + specFacet("leiden_clus")), "does not facet")
 })
 
 test_that("data endings hand on the prepared tables", {

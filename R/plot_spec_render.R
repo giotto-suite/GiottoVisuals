@@ -3,7 +3,9 @@
 # Engines translate a resolvedSpec; they make no data or colour decisions of
 # their own (see plot_spec_resolve.R).
 
-.spec_engines <- c("ggplot", "vegalite", "data.table", "arrowstream", "parquet")
+.spec_engines <- c(
+    "ggplot", "vegalite", "fastplotr", "data.table", "arrowstream", "parquet"
+)
 
 
 #' @title Render a plot spec
@@ -16,6 +18,11 @@
 #'   Giotto plot.
 #' * `"vegalite"`: a Vega-Lite spec (a list) with the prepared data either
 #'   inline or written beside it. Write it with `engine_param$file`.
+#' * `"fastplotr"`: a fastplotR plot (`sp_canvas`), drawn when saved with
+#'   `fastplotR::sp_save()` or `engine_param$file`. Spatial point and text
+#'   layers only. fastplotR picks its own backend (grid or Rust) unless
+#'   `engine_param$backend` says otherwise. Experimental; needs fastplotR's
+#'   `sp_` API.
 #' * `"data.table"`, `"arrowstream"`, `"parquet"`: the prepared tables
 #'   only, one per spatial unit and feature type, for engines outside R.
 #'   Columns are `cell_ID` plus one per field.
@@ -29,11 +36,16 @@
 #' * `vegalite`: `data` (`"inline"` (default) or `"url"`), `dir` (where
 #'   `"url"` data files are written), `file` (write the spec as JSON),
 #'   `width` (default 400).
+#' * `fastplotr`: `file` (save to a .png, .pdf or .svg), `width` / `height`
+#'   (pixels; the one left out follows the data's aspect, default 1200 on the
+#'   longer side), `dpi` (default 300), `backend` (`"auto"`, `"fastplotR"` or
+#'   `"rust"`; left out, fastplotR's `sp.backend` option or `"auto"`),
+#'   `legend_position` (left out, fastplotR's default).
 #' * `parquet`: `dir` (required).
 #' @inheritParams plot_output_params
 #' @param verbose be verbose
 #' @returns depends on `engine`: a ggplot object, a `vegaliteSpec` list, a
-#' named list of data.tables or nanoarrow streams, or the written parquet
+#' fastplotR `sp_canvas`, a named list of data.tables or nanoarrow streams, or the written parquet
 #' paths.
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
@@ -51,7 +63,10 @@
 #' @export
 renderSpec <- function(x,
     spec = NULL,
-    engine = c("ggplot", "vegalite", "data.table", "arrowstream", "parquet"),
+    engine = c(
+        "ggplot", "vegalite", "fastplotr", "data.table", "arrowstream",
+        "parquet"
+    ),
     spat_unit = NULL,
     feat_type = NULL,
     view = NULL,
@@ -118,6 +133,16 @@ renderSpec <- function(x,
             }
             vl
         },
+        fastplotr = {
+            package_check("fastplotR", repository = "github",
+                github_repo = "drieslab/fastplotR")
+            cv <- .spec_build_fastplotr(r, engine_param)
+            if (!is.null(engine_param$file)) {
+                fastplotR::sp_save(cv, engine_param$file)
+            }
+            if (isTRUE(show_plot)) fastplotR::sp_draw(cv)
+            cv
+        },
         data.table = r$data,
         arrowstream = {
             package_check("nanoarrow", repository = "CRAN")
@@ -148,6 +173,7 @@ renderSpec <- function(x,
 .spec_engine_marks <- function(engine) {
     switch(engine,
         vegalite = names(.spec_vl_marks),
+        fastplotr = c("point", "text"),
         .spec_marks
     )
 }
@@ -536,4 +562,177 @@ print.vegaliteSpec <- function(x, ...) {
     }
     cat("\n  write with writeVegaLite(); view at https://vega.github.io/editor\n")
     invisible(x)
+}
+
+
+# fastplotR ####
+
+# fastplotR draws in world units on a fixed canvas, so a spec goes over as
+# explicit points with their colours already mapped from the resolved scales.
+# Which renderer draws them (grid or Rust) is fastplotR's call.
+
+# fastplotR's (Rust) shape codes, for the spec shapes it has
+.spec_fp_shapes <- c(circle = 0L, square = 1L, `triangle-up` = 2L,
+    diamond = 3L)
+.spec_fp_mapped <- c("x", "y", "color", "text")
+.spec_fp_constant <- c("color", "size", "opacity", "shape", "text",
+    "stroke", "strokeWidth")
+.spec_fp_trans <- c(linear = "identity", log = "log10", sqrt = "sqrt")
+
+.spec_build_fastplotr <- function(r, param = list()) {
+    if (!is.null(r$facet)) {
+        stop("[renderSpec] engine \"fastplotr\" does not facet.",
+            call. = FALSE)
+    }
+    if (!is.null(r$title)) {
+        stop("[renderSpec] engine \"fastplotr\" draws no plot title.",
+            call. = FALSE)
+    }
+    for (ch in c("x", "y")) {
+        s <- r$scales[[ch]]
+        if (is.null(s) || s$type != "quantitative" ||
+            !identical(s$transform, "linear")) {
+            stop(sprintf(paste(
+                "[renderSpec] engine \"fastplotr\" draws spatial layers:",
+                "`%s` must map a linear quantitative field."
+            ), ch), call. = FALSE)
+        }
+    }
+    for (l in r$layers) .spec_fp_check_layer(l)
+
+    # ggplot's default 5% expansion, so edge points are not cut in half
+    pad <- function(d) {
+        w <- diff(d)
+        if (w == 0) w <- 1
+        d + c(-1, 1) * 0.05 * w
+    }
+    xd <- pad(r$scales$x$domain)
+    yd <- pad(r$scales$y$domain)
+    asp <- diff(yd) / diff(xd)
+    width <- param$width
+    height <- param$height
+    if (is.null(width) && is.null(height)) {
+        if (asp <= 1) width <- 1200 else height <- 1200
+    }
+    width <- width %null% (height / asp)
+    height <- height %null% (width * asp)
+    dpi <- param$dpi %null% 300
+
+    cv_args <- list(
+        bbox = list(xmin = xd[[1L]], xmax = xd[[2L]],
+            ymin = yd[[1L]], ymax = yd[[2L]]),
+        width = round(width), height = round(height), dpi = dpi
+    )
+    # left out, fastplotR's sp.backend option or "auto" decides
+    cv_args$backend <- param$backend
+    cv <- do.call(fastplotR::sp_canvas, cv_args)
+
+    for (l in r$layers) {
+        dt <- r$data[[l$data]]
+        dt <- dt[.spec_filter_rows(dt, l$filter)]
+        if (!nrow(dt)) next
+        enc <- l$encoding
+        x <- dt[[enc$x$column]]
+        y <- dt[[enc$y$column]]
+        col <- .spec_fp_colors(enc$color, r$scales$color, dt)
+        alpha <- enc$opacity$value %null% 1
+        # spec sizes are ggplot's (mm); fastplotR's are output pixels
+        size_pt <- (enc$size$value %null% 1.5) * ggplot2::.pt
+        if (l$mark == "point") {
+            cv <- cv + fastplotR::sp_points(x, y,
+                col = col, alpha = alpha,
+                size = max(1L, round(size_pt / 2 * dpi / 72)),
+                pch = .spec_fp_shapes[[enc$shape$value %null% "circle"]]
+            )
+        } else {
+            label <- if (enc$text$kind == "value") {
+                enc$text$value
+            } else {
+                dt[[enc$text$column]]
+            }
+            cv <- cv + fastplotR::sp_text(x, y,
+                label = rep_len(as.character(label), length(x)),
+                col = col,
+                size = if (!is.null(enc$size)) size_pt * dpi / 72
+            )
+        }
+    }
+
+    s <- r$scales$color
+    if (!is.null(s) && s$type != "identity") {
+        # left out, fastplotR's default placement
+        guide_args <- list(title = s$title)
+        guide_args$position <- param$legend_position
+        cv <- cv + if (s$type == "quantitative") {
+            do.call(fastplotR::sp_colorbar, c(list(
+                scale = fastplotR::sp_scale_continuous(
+                    palette = s$colors, limits = s$domain,
+                    midpoint = s$midpoint, trans = .spec_fp_trans[[s$transform]]
+                )
+            ), guide_args))
+        } else {
+            do.call(fastplotR::sp_legend, c(list(
+                items = as.character(s$domain), palette = s$colors
+            ), guide_args))
+        }
+    }
+    cv
+}
+
+.spec_fp_check_layer <- function(l) {
+    for (ch in names(l$encoding)) {
+        e <- l$encoding[[ch]]
+        const <- e$kind == "value"
+        if (!(ch %in% if (const) .spec_fp_constant else .spec_fp_mapped)) {
+            stop(sprintf(
+                "[renderSpec] engine \"fastplotr\" cannot draw a %s `%s`.",
+                if (const) "constant" else "mapped", ch
+            ), call. = FALSE)
+        }
+    }
+    sw <- l$encoding$strokeWidth$value
+    if (!is.null(sw) && any(sw != 0)) {
+        stop("[renderSpec] engine \"fastplotr\" draws no point borders;",
+            " leave `strokeWidth` at 0.", call. = FALSE)
+    }
+    shape <- l$encoding$shape$value
+    if (!is.null(shape) && !shape %in% names(.spec_fp_shapes)) {
+        stop(sprintf(
+            "[renderSpec] engine \"fastplotr\" draws the shapes: %s.",
+            paste(names(.spec_fp_shapes), collapse = ", ")
+        ), call. = FALSE)
+    }
+    s <- l$encoding$color
+    if (!is.null(s) && s$kind == "field" &&
+        identical(s$scale$transform, "symlog")) {
+        stop("[renderSpec] engine \"fastplotr\" has no symlog colour scale.",
+            call. = FALSE)
+    }
+    invisible(TRUE)
+}
+
+# One colour per row, mapped as the ggplot engine maps them; NA as ggplot's
+# na.value.
+.spec_fp_colors <- function(e, s, dt) {
+    if (is.null(e)) return("black")
+    if (e$kind == "value") return(e$value)
+    v <- dt[[e$column]]
+    if (e$type == "identity") return(as.character(v))
+    cols <- if (e$type == "quantitative") {
+        .spec_fp_ramp(v, s)
+    } else {
+        unname(s$colors[as.character(v)])
+    }
+    cols[is.na(cols)] <- "grey50"
+    cols
+}
+
+.spec_fp_ramp <- function(v, s) {
+    tf <- switch(s$transform,
+        linear = identity, log = log10, sqrt = sqrt,
+        symlog = function(x) asinh(x / 2)
+    )
+    u <- scales::rescale(tf(v), from = tf(s$domain))
+    u[u < 0 | u > 1] <- NA
+    scales::gradient_n_pal(s$colors, values = .spec_gg_mid_values(s))(u)
 }
