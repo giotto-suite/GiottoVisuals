@@ -15,17 +15,49 @@ skip_if_no_mini <- function() skip_if_not_installed("GiottoData")
 # spec ####
 
 test_that("channels are sorted into fields, constants and vectors", {
-    l <- specLayer("point",
+    l <- specLayer("bar",
         x = "sdimx", color = "red", size = 2, opacity = I(0.5),
         fill = c(a = 1, b = 2),
         y = GiottoClass::svkey("Dim.2", dim_reduction_to_use = "umap")
     )
     kinds <- vapply(l$encoding, `[[`, character(1L), "kind")
+    # a colour-like string is settled against the object at resolve
     expect_identical(kinds[c("x", "color", "size", "opacity", "fill", "y")],
-        c(x = "field", color = "value", size = "value", opacity = "value",
-            fill = "vector", y = "field"))
+        c(x = "field", color = "name_or_value", size = "value",
+            opacity = "value", fill = "vector", y = "field"))
     expect_identical(l$encoding$y$field$key,
         list(dim_reduction_to_use = "umap"))
+})
+
+test_that("bare names are fields, never variables; !! injects", {
+    sdimx <- 1:3 # must not leak in
+    l <- specLayer("point", x = sdimx, y = sdimy, color = leiden_clus)
+    expect_identical(l$encoding$x$field$feats, "sdimx")
+    expect_identical(l$encoding$color$kind, "field")
+
+    # a colour name written bare is data, not a colour
+    expect_identical(specLayer("point", color = red)$encoding$color$kind,
+        "field")
+
+    cols <- c(a = "#FF0000", b = "#0000FF")
+    expect_identical(specLayer("point", color = !!cols)$encoding$color$kind,
+        "vector")
+    nm <- "Gna12"
+    expect_identical(specLayer("point", x = !!nm)$encoding$x$field$feats,
+        "Gna12")
+    f <- specField("Dim.1", dim_reduction_to_use = "umap")
+    expect_identical(specLayer("point", x = !!f)$encoding$x$field, f)
+
+    expect_identical(specFacet(leiden_clus)$by$field$feats, "leiden_clus")
+})
+
+test_that("bare names resolve against the object", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    s <- plotSpec() +
+        specLayer("point", x = sdimx, y = sdimy, color = leiden_clus)
+    expect_named(.resolve(g, s)$data[[1]],
+        c("cell_ID", "sdimx", "sdimy", "leiden_clus"))
 })
 
 test_that("bad channels are rejected where they are written", {
@@ -35,6 +67,16 @@ test_that("bad channels are rejected where they are written", {
     expect_error(specLayer("point", x = "a", filter = list(field = "b")),
         "exactly one of")
     expect_error(plotSpec() + 1, "cannot add")
+    expect_error(plotSpec(facet = specFacet("a")) + specFacet("b"),
+        "already has a facet")
+    expect_error(specLayer("text", x = "a", stroke = "red"),
+        "apply to point marks")
+    expect_error(specLayer("point", color = "a", fill = "b"), "give one")
+    expect_error(specLayer("point", shape = 16), "take both a fill")
+    expect_error(specLayer("point", x = "a", background = TRUE),
+        "give the layer a filter")
+    expect_error(specLayer("text", x = "a", background = TRUE,
+        filter = list(field = "b", equal = 1)), "point layers")
 })
 
 test_that("a spec holds no data and serializes as plain lists", {
@@ -104,6 +146,61 @@ test_that("a view narrows every lookup", {
     expect_true(all(left$sdimx <= mean(e[1:2])))
 })
 
+test_that("scope defaults: field > call > active", {
+    skip_if_no_mini()
+    # active spat_unit is z0; leiden_clus lives on aggregate
+    g <- suppressMessages(
+        GiottoData::loadGiottoMini("vizgen", verbose = FALSE))
+    s <- .spatial(color = "leiden_clus")
+    expect_error(.resolve(g, s), "leiden_clus not found")
+
+    r <- .resolve(g, s, spat_unit = "aggregate")
+    expect_named(r$data, "data_aggregate_rna")
+
+    # a field's own location wins over the call
+    s2 <- plotSpec() + specLayer("point",
+        x = specField("sdimx", spat_unit = "z1"),
+        y = specField("sdimy", spat_unit = "z1"))
+    expect_named(.resolve(g, s2, spat_unit = "aggregate")$data, "data_z1_rna")
+})
+
+test_that("a name that is also a colour: data wins, I() forces colour", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    g$orange <- seq_len(624) %% 3
+
+    expect_message(r <- resolveSpec(g, .spatial(color = "orange")),
+        "both a colour and a name")
+    expect_identical(r$layers[[1]]$encoding$color$kind, "field")
+
+    r <- .resolve(g, .spatial(color = I("orange")))
+    expect_identical(r$layers[[1]]$encoding$color,
+        list(kind = "value", value = "orange"))
+
+    # not in the object: a colour
+    r <- .resolve(g, .spatial(color = "red"))
+    expect_identical(r$layers[[1]]$encoding$color$kind, "value")
+})
+
+test_that("supplied colours are drawn as given", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    ids <- GiottoClass::spatIDs(g, spat_unit = "cell")
+    cols <- stats::setNames(rep(c("#FF0000", "#0000FF"), length.out = 624),
+        ids)
+    r <- .resolve(g, .spatial(color = !!cols))
+    expect_identical(r$scales$color$type, "identity")
+
+    p <- renderSpec(r)
+    built <- ggplot2::ggplot_build(p)$data[[1]]$fill
+    expect_setequal(unique(built), c("#FF0000", "#0000FF"))
+
+    vl <- renderSpec(r, engine = "vegalite")
+    enc <- vl$layer[[1]]$encoding$color
+    expect_true("scale" %in% names(enc))
+    expect_null(enc$scale)
+})
+
 test_that("conflicting types on one channel are an error", {
     skip_if_no_mini()
     g <- .spec_mini()
@@ -128,12 +225,87 @@ test_that("ggplot output renders, filtered and faceted", {
     expect_lt(nrow(b$data[[1]]), 624L)
 })
 
+test_that("points are bordered shapes, stroke 0 unless given", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    b <- ggplot2::ggplot_build(renderSpec(.resolve(g,
+        .spatial(color = "leiden_clus"))))$data[[1]]
+    expect_true(all(b$shape == 21L))
+    expect_true(all(b$stroke == 0))
+
+    r <- .resolve(g, .spatial(color = "leiden_clus", stroke = "white",
+        strokeWidth = 0.2, shape = "square"))
+    b <- ggplot2::ggplot_build(renderSpec(r))$data[[1]]
+    expect_true(all(b$shape == 22L & b$stroke == 0.2 & b$colour == "white"))
+    enc <- renderSpec(r, engine = "vegalite")$layer[[1]]$encoding
+    expect_identical(enc$stroke$value, "white")
+    expect_equal(enc$strokeWidth$value, round(0.2 * ggplot2::.stroke / 2, 2))
+    expect_identical(enc$shape$value, "square")
+
+    # default border spelled out for Vega-Lite too
+    enc <- renderSpec(.resolve(g, .spatial(color = "leiden_clus")),
+        engine = "vegalite")$layer[[1]]$encoding
+    expect_identical(enc$strokeWidth$value, 0)
+})
+
+test_that("filters AND their predicates; background draws the rest", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    s <- .spatial(color = "leiden_clus",
+        filter = list(
+            list(field = "leiden_clus", oneOf = c(1, 2, 3)),
+            list(field = "sdimx", lt = 5000)
+        ),
+        background = list(opacity = 0.3))
+    r <- .resolve(g, s)
+    expect_length(r$layers, 2L)
+    expect_true(r$layers[[1]]$filter$negate)
+
+    b <- ggplot2::ggplot_build(renderSpec(r))$data
+    d <- r$data[[1]]
+    fg <- d$leiden_clus %in% 1:3 & d$sdimx < 5000
+    expect_identical(nrow(b[[2]]), sum(fg))
+    expect_identical(nrow(b[[1]]), sum(!fg))
+    expect_true(all(b[[1]]$fill == "lightgrey" & b[[1]]$alpha == 0.3))
+
+    tf <- renderSpec(r, engine = "vegalite")$layer[[1]]$transform[[1]]
+    expect_named(tf$filter, "not")
+    expect_length(tf$filter$not$and, 2L)
+})
+
+test_that("the legend covers drawn rows; colours stay put across filters", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    all <- .resolve(g, .spatial(color = "leiden_clus"))$scales$color
+    sub <- .resolve(g, .spatial(color = "leiden_clus",
+        filter = list(field = "leiden_clus", oneOf = c(2, 3))))$scales$color
+    expect_equal(sub$domain, c(2, 3))
+    expect_identical(sub$colors, all$colors[c("2", "3")])
+})
+
+test_that("mapped shapes take at most five categories", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    expect_error(.resolve(g, .spatial(shape = "leiden_clus")),
+        "at most 5 categories")
+})
+
+test_that("two channels landing on one ggplot scale is an error", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    s <- .spatial(stroke = "leiden_clus") +
+        specLayer("text", x = "sdimx", y = "sdimy", text = "leiden_clus",
+            color = "Gna12")
+    expect_error(renderSpec(.resolve(g, s)), "through one `colour` scale")
+})
+
 test_that("ggplot and Vega-Lite get the same colours", {
     skip_if_no_mini()
     g <- .spec_mini()
     r <- .resolve(g, .spatial(color = "leiden_clus"))
     p <- renderSpec(r)
-    gg_cols <- unique(ggplot2::ggplot_build(p)$data[[1]]$colour)
+    # points are filled shapes: the mapped colour is the fill
+    gg_cols <- unique(ggplot2::ggplot_build(p)$data[[1]]$fill)
     vl <- renderSpec(r, engine = "vegalite")
     vl_cols <- unclass(vl$layer[[1]]$encoding$color$scale$range)
     expect_setequal(gg_cols, vl_cols)
@@ -158,12 +330,11 @@ test_that("Vega-Lite escapes field names and writes valid JSON", {
     expect_length(back$datasets$data_cell_rna, 624L)
 })
 
-test_that("a mark with no Vega-Lite equivalent says so", {
-    skip_if_no_mini()
-    g <- .spec_mini()
+test_that("an engine refuses marks it cannot draw before fetching", {
     s <- plotSpec() + specLayer("violin", x = "leiden_clus", y = "Gna12")
-    expect_error(suppressMessages(renderSpec(g, s, engine = "vegalite")),
-        "no Vega-Lite equivalent")
+    # not a giotto object: the check must run before anything is resolved
+    expect_error(renderSpec(list(), s, engine = "vegalite"),
+        "cannot draw mark\\(s\\): violin")
 })
 
 test_that("data endings hand on the prepared tables", {

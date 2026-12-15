@@ -4,12 +4,25 @@
 \alias{resolveSpec}
 \title{Resolve a plot spec against a giotto object}
 \usage{
-resolveSpec(gobject, spec, view = NULL, space = NULL, verbose = NULL)
+resolveSpec(
+  gobject,
+  spec,
+  spat_unit = NULL,
+  feat_type = NULL,
+  view = NULL,
+  space = NULL,
+  verbose = NULL
+)
 }
 \arguments{
 \item{gobject}{giotto object}
 
 \item{spec}{a \code{\link[=plotSpec]{plotSpec()}}}
+
+\item{spat_unit, feat_type}{optional. Default spatial unit and feature type
+for every field. A field's own location (\code{\link[=specField]{specField()}},
+\code{\link[GiottoClass:svkey]{GiottoClass::svkey()}}) wins over these; without either, the object's
+active ones are used.}
 
 \item{view, space}{optional names of a view and a space, applied to every
 lookup. See \code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}.}

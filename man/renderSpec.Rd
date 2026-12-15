@@ -8,6 +8,8 @@ renderSpec(
   x,
   spec = NULL,
   engine = c("ggplot", "vegalite", "data.table", "arrowstream", "parquet"),
+  spat_unit = NULL,
+  feat_type = NULL,
   view = NULL,
   space = NULL,
   engine_param = list(),
@@ -25,6 +27,9 @@ renderSpec(
 \item{spec}{a \code{\link[=plotSpec]{plotSpec()}}. Not needed when \code{x} is a \code{resolvedSpec}.}
 
 \item{engine}{where the plot goes. See Description.}
+
+\item{spat_unit, feat_type}{optional default spatial unit and feature type.
+See \code{\link[=resolveSpec]{resolveSpec()}}.}
 
 \item{view, space}{optional view and space names. See \code{\link[=resolveSpec]{resolveSpec()}}.}
 

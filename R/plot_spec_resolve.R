@@ -11,7 +11,7 @@
 .spec_max_int_levels <- 20L
 
 # channels whose numeric values may be categories
-.spec_group_channels <- c("color", "fill", "shape", "facet")
+.spec_group_channels <- c("color", "fill", "stroke", "shape", "facet")
 
 
 #' @title Resolve a plot spec against a giotto object
@@ -24,6 +24,10 @@
 #' [renderSpec()].
 #' @param gobject giotto object
 #' @param spec a [plotSpec()]
+#' @param spat_unit,feat_type optional. Default spatial unit and feature type
+#' for every field. A field's own location ([specField()],
+#' [GiottoClass::svkey()]) wins over these; without either, the object's
+#' active ones are used.
 #' @param view,space optional names of a view and a space, applied to every
 #' lookup. See [GiottoClass::spatValues()].
 #' @param verbose be verbose
@@ -37,20 +41,20 @@
 #' r
 #' r$data
 #' @export
-resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
-    verbose = NULL) {
+resolveSpec <- function(gobject, spec, spat_unit = NULL, feat_type = NULL,
+    view = NULL, space = NULL, verbose = NULL) {
     checkmate::assert_class(spec, "plotSpec")
     if (!length(spec$layers)) {
         stop("[resolveSpec] the spec has no layers.", call. = FALSE)
     }
 
-    spat_unit <- set_default_spat_unit(gobject, spat_unit = spec$spat_unit)
-    feat_type <- set_default_feat_type(gobject,
-        spat_unit = spat_unit, feat_type = spec$feat_type
-    )
+    # scope, most specific first: field > call > active. Unit names belong to
+    # an object, so the spec carries none of its own.
+    spec <- .spec_expand_background(spec)
+    spec <- .spec_settle_names(gobject, spec, spat_unit, feat_type, verbose)
 
     # 1. index every field use and assign it a dataset + column
-    idx <- .spec_index_fields(spec, spat_unit, feat_type)
+    idx <- .spec_index_fields(gobject, spec, spat_unit, feat_type)
 
     # 2. fetch: one spatValues() call per dataset
     data <- lapply(idx$datasets, function(ds) {
@@ -106,13 +110,18 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
 # Walks the spec and records, for every field use, which dataset (one per
 # spat_unit/feat_type scope) and which column will hold it. Identical lookups
 # share a column.
-.spec_index_fields <- function(spec, spat_unit, feat_type) {
+# A field naming only a spat_unit gets that unit's default feat_type.
+.spec_index_fields <- function(gobject, spec, spat_unit, feat_type) {
     datasets <- list()
     uses <- list()
     vectors <- list()
 
-    scope_of <- function(f) {
-        c(f$key$spat_unit %null% spat_unit, f$key$feat_type %null% feat_type)
+    scope_of <- function(f = NULL) {
+        su <- set_default_spat_unit(gobject,
+            spat_unit = f$key$spat_unit %null% spat_unit)
+        ft <- set_default_feat_type(gobject,
+            spat_unit = su, feat_type = f$key$feat_type %null% feat_type)
+        c(su, ft)
     }
     ds_name <- function(sc) paste0("data_", sc[1], "_", sc[2])
 
@@ -162,9 +171,9 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
                 used <- c(used, add_field(e$field, .spec_use_id(ch, i), ch))
             }
         }
-        if (!is.null(l$filter)) {
-            used <- c(used, add_field(l$filter$field$field,
-                .spec_use_id("filter", i), "filter"))
+        for (j in seq_along(l$filter$preds)) {
+            used <- c(used, add_field(l$filter$preds[[j]]$field$field,
+                .spec_use_id(paste0("filter", j), i), "filter"))
         }
         used <- unique(used)
         if (length(used) > 1L) {
@@ -175,7 +184,7 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
         }
         if (!length(used)) {
             # constants and supplied vectors only: default scope
-            used <- ds_name(c(spat_unit, feat_type))
+            used <- ds_name(scope_of())
             if (!any(vapply(l$encoding, function(e) e$kind == "vector",
                 logical(1L)))) {
                 stop(sprintf(paste(
@@ -253,6 +262,70 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
 }
 
 
+# background ####
+
+# A layer's background becomes its own layer underneath: same position
+# channels, constant styling, and the layer's filter negated.
+.spec_expand_background <- function(spec) {
+    out <- list()
+    for (l in spec$layers) {
+        if (!is.null(l$background)) {
+            pos <- l$encoding[intersect(c("x", "y"), names(l$encoding))]
+            consts <- lapply(l$background, function(v) {
+                list(kind = "value", value = v)
+            })
+            bg <- l
+            bg$encoding <- c(pos, consts)
+            bg$filter$negate <- TRUE
+            bg$background <- NULL
+            bg$name <- paste(l$name %null% "layer", "(background)")
+            out[[length(out) + 1L]] <- bg
+        }
+        out[[length(out) + 1L]] <- l
+    }
+    spec$layers <- out
+    spec
+}
+
+
+# name or colour ####
+
+# A colour-like string on color/fill becomes a field when the object has
+# that name (feature or cell metadata, the places a colour name could
+# plausibly collide), else a constant.
+.spec_settle_names <- function(gobject, spec, spat_unit, feat_type,
+    verbose = NULL) {
+    su <- set_default_spat_unit(gobject, spat_unit = spat_unit)
+    ft <- set_default_feat_type(gobject, spat_unit = su, feat_type = feat_type)
+    known <- NULL
+    for (i in seq_along(spec$layers)) {
+        enc <- spec$layers[[i]]$encoding
+        for (ch in names(enc)) {
+            e <- enc[[ch]]
+            if (e$kind != "name_or_value") next
+            if (is.null(known)) {
+                known <- c(
+                    featIDs(gobject, feat_type = ft),
+                    names(pDataDT(gobject, spat_unit = su, feat_type = ft))
+                )
+            }
+            if (e$value %in% known) {
+                vmsg(.v = verbose, sprintf(paste(
+                    "[resolveSpec] '%s' (%s) is both a colour and a name in",
+                    "the object; using the data. Use I(\"%s\") for the",
+                    "colour."
+                ), e$value, ch, e$value))
+                enc[[ch]] <- list(kind = "field", field = e$field)
+            } else {
+                enc[[ch]] <- list(kind = "value", value = e$value)
+            }
+        }
+        spec$layers[[i]]$encoding <- enc
+    }
+    spec
+}
+
+
 # types ####
 
 # Columns that spatValues() took from cell metadata. Follows its search
@@ -302,6 +375,12 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
         }
         u <- idx$uses[[.spec_use_id(ch, i)]]
         x <- data[[u$dataset]][[u$column]]
+        # supplied colours are drawn as given
+        if (e$kind == "vector" && ch %in% .spec_color_channels &&
+            is.character(x) && all(.is_color_code(x[!is.na(x)]))) {
+            return(list(kind = "field", column = u$column,
+                type = "identity", title = u$title, scale = NULL))
+        }
         type <- u$field$type %null%
             .spec_infer_type(x, ch, l$mark, u$title,
                 from_meta = u$column %in% meta_cols[[u$dataset]],
@@ -316,10 +395,12 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
 
     filter <- NULL
     if (!is.null(l$filter)) {
-        u <- idx$uses[[.spec_use_id("filter", i)]]
-        filter <- list(
-            column = u$column, op = l$filter$op, value = l$filter$value
-        )
+        preds <- lapply(seq_along(l$filter$preds), function(j) {
+            p <- l$filter$preds[[j]]
+            u <- idx$uses[[.spec_use_id(paste0("filter", j), i)]]
+            list(column = u$column, op = p$op, value = p$value)
+        })
+        filter <- list(preds = preds, negate = l$filter$negate)
     }
     list(
         mark = l$mark, name = l$name, data = ds, encoding = enc,
@@ -340,7 +421,8 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
         for (l in layers) {
             e <- l$encoding[[ch]]
             if (!is.null(e) && e$kind == "field") {
-                uses[[length(uses) + 1L]] <- c(e, list(data = l$data))
+                uses[[length(uses) + 1L]] <- c(e,
+                    list(data = l$data, filter = l$filter))
             }
         }
         if (!length(uses)) next
@@ -352,26 +434,61 @@ resolveSpec <- function(gobject, spec, view = NULL, space = NULL,
                 "layers. Set specField(type =) so they agree."
             ), ch, paste(types, collapse = " and ")), call. = FALSE)
         }
+        if (types == "identity") {
+            out[[ch]] <- list(type = "identity", title = uses[[1L]]$title)
+            next
+        }
         sc <- Find(Negate(is.null), lapply(uses, `[[`, "scale")) %null%
             specScale()
-        vals <- unlist(lapply(uses, function(u) {
-            x <- data[[u$data]][[u$column]]
-            if (is.factor(x)) as.character(x) else x
-        }), use.names = FALSE)
-        levs <- NULL
+        # The domain (legend, gradient range) covers the rows drawn. Category
+        # colours are assigned over every level first, so a level keeps its
+        # colour when a filter changes.
+        values_of <- function(drawn) {
+            unlist(lapply(uses, function(u) {
+                dt <- data[[u$data]]
+                x <- dt[[u$column]]
+                if (drawn) x <- x[.spec_filter_rows(dt, u$filter)]
+                if (is.factor(x)) as.character(x) else x
+            }), use.names = FALSE)
+        }
+        vals <- values_of(drawn = TRUE)
+        all_levs <- NULL
         if (types == "quantitative") {
             domain <- sc$domain %null% range(vals[is.finite(vals)])
         } else {
             first <- data[[uses[[1L]]$data]][[uses[[1L]]$column]]
-            levs <- if (is.factor(first)) levels(first) else sort(unique(vals))
-            domain <- sc$domain %null% levs
+            all_levs <- if (is.factor(first)) {
+                levels(first)
+            } else {
+                sort(unique(values_of(drawn = FALSE)))
+            }
+            domain <- sc$domain %null% all_levs[all_levs %in% vals]
+        }
+        shapes <- NULL
+        if (ch == "shape") {
+            if (types == "quantitative" || length(domain) > length(.spec_shapes)) {
+                stop(sprintf(paste(
+                    "[resolveSpec] `shape` maps at most %d categories (the",
+                    "shapes that take a fill and a border); '%s' has %s."
+                ), length(.spec_shapes), uses[[1L]]$title,
+                if (types == "quantitative") "continuous values" else
+                    length(domain)), call. = FALSE)
+            }
+            shapes <- stats::setNames(
+                names(.spec_shapes)[seq_along(domain)], as.character(domain))
         }
         out[[ch]] <- list(
             type = types, transform = sc$transform, domain = domain,
             midpoint = sc$midpoint, title = uses[[1L]]$title,
-            colors = if (ch %in% c("color", "fill")) {
-                .spec_scale_colors(types, domain, sc)
-            }
+            colors = if (ch %in% .spec_color_channels) {
+                if (types == "quantitative") {
+                    .spec_scale_colors(types, domain, sc)
+                } else {
+                    .spec_scale_colors(types, sc$domain %null% all_levs,
+                        sc)[as.character(domain)]
+                }
+            },
+            shapes = shapes
         )
     }
     out
@@ -410,6 +527,10 @@ print.resolvedSpec <- function(x, ...) {
     cat("  scales:\n")
     for (ch in names(x$scales)) {
         s <- x$scales[[ch]]
+        if (s$type == "identity") {
+            cat(sprintf("    %-8s identity (colours as given)\n", ch))
+            next
+        }
         dom <- if (s$type == "quantitative") {
             sprintf("[%s, %s]", format(s$domain[[1L]], digits = 4),
                 format(s$domain[[2L]], digits = 4))

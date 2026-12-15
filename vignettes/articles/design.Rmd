@@ -405,7 +405,18 @@ plotSpec() + specLayer(...)        what to draw: marks, channels, scales
 vector* keyed by cell ID. Fields and constants are plain values, so a spec can
 be written out and resolved later against another object, view or space. A
 supplied vector is the one thing that breaks this, and is accepted for
-convenience.
+convenience. Unit names stay out of the spec for the same reason: a plot-wide
+`spat_unit` / `feat_type` belongs to the object, so it is a `resolveSpec()` /
+`renderSpec()` argument, not part of the spec. A field may still name its own,
+since "these layers come from different units" is structure, not object
+naming. Order: field > call > active.
+
+**Bare names are fields, as in `aes()`.** `specLayer()` captures channels with
+`rlang::enquos()`: a bare name is recorded as a field and never evaluated, so
+a session variable of that name cannot leak in. `!!` injects a variable's
+value (a supplied vector, a `specField()`); other expressions are evaluated
+where they were written. `gg_param()` drew the same line (a name is a mapping,
+anything else a constant) but left building the names to the caller.
 
 **The vocabulary is Vega-Lite's** — marks, channels (`color`, `opacity`,
 `text`), field types (`quantitative` / `nominal` / `ordinal`), scale types
@@ -426,13 +437,31 @@ counts are integer-valued with few levels too. Which slot a name came from
 follows `spatValues()`'s search order (expression first). The choice is
 reported each time and `specField(type = )` overrides it.
 
+**Points are always filled shapes with a border** (ggplot shapes 21-25):
+`color` is the fill, `stroke` the border (default black), `strokeWidth` its
+width (default 0). A borderless filled shape draws smaller than R's plain
+dot, which dense spatial plots need, so this holds even with no stroke. The
+same defaults are written out for Vega-Lite (`point` mark, `filled: true`).
+Shapes are limited to the five that take both a fill and a border.
+
+**Filters and background.** A layer's `filter` is one or more Vega-Lite field
+predicates, all required. `background` (points only) expands at resolve into
+a layer underneath with constant styling and the filter negated
+(`not: {and: ...}` in Vega-Lite), replacing `spatPlot2D()`'s
+`select_*` / `show_other_cells`. Scale domains, and so legends and gradient
+ranges, cover only the rows drawn; category colours are assigned over every
+level first, so a level keeps its colour when a filter changes.
+
 **Endings.** `"ggplot"` returns through `plot_output_handler()`. `"vegalite"`
 writes data inline or as JSON files beside the spec (relative URLs, which
 resolve against the page that loads the spec). `"data.table"`,
 `"arrowstream"` and `"parquet"` hand on the prepared tables for engines
 outside R — the same tables the R engines draw from, before layer filters.
+Marks an engine cannot draw are refused before resolving, so they cost no
+fetch.
 
-**Not yet covered:** polygon, image and network layers; aggregation transforms
+**Not yet covered:** rasterizing large point layers (when to switch is still
+open); polygon, image and network layers; aggregation transforms
 (e.g. cluster-centre labels); `giottoMulti`; a references-only resolve mode
 for engines that read the store themselves (Rust over parquet), so that R does
 not pull the data at all. Prior sketches of the same idea live on the

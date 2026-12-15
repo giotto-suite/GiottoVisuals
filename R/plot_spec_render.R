@@ -22,6 +22,8 @@
 #' @param x a giotto object, or a `resolvedSpec` from [resolveSpec()]
 #' @param spec a [plotSpec()]. Not needed when `x` is a `resolvedSpec`.
 #' @param engine where the plot goes. See Description.
+#' @param spat_unit,feat_type optional default spatial unit and feature type.
+#' See [resolveSpec()].
 #' @param view,space optional view and space names. See [resolveSpec()].
 #' @param engine_param named list of engine options:
 #' * `vegalite`: `data` (`"inline"` (default) or `"url"`), `dir` (where
@@ -50,6 +52,8 @@
 renderSpec <- function(x,
     spec = NULL,
     engine = c("ggplot", "vegalite", "data.table", "arrowstream", "parquet"),
+    spat_unit = NULL,
+    feat_type = NULL,
     view = NULL,
     space = NULL,
     engine_param = list(),
@@ -64,21 +68,28 @@ renderSpec <- function(x,
 
     gobject <- NULL
     if (inherits(x, "resolvedSpec")) {
-        if (!is.null(spec) || !is.null(view) || !is.null(space)) {
+        if (!is.null(spec) || !is.null(view) || !is.null(space) ||
+            !is.null(spat_unit) || !is.null(feat_type)) {
             stop(paste(
-                "[renderSpec] `x` is already resolved; `spec`, `view` and",
-                "`space` were applied by resolveSpec()."
+                "[renderSpec] `x` is already resolved; `spec`, `spat_unit`,",
+                "`feat_type`, `view` and `space` were applied by",
+                "resolveSpec()."
             ), call. = FALSE)
         }
+        .spec_check_engine(x$spec, engine)
         r <- x
     } else {
         if (is.null(spec)) {
             stop("[renderSpec] `spec` is required with a giotto object.",
                 call. = FALSE)
         }
+        # before resolving, so an unsupported mark costs no fetch
+        .spec_check_engine(spec, engine)
         gobject <- x
-        r <- resolveSpec(gobject, spec, view = view, space = space,
-            verbose = verbose)
+        r <- resolveSpec(gobject, spec,
+            spat_unit = spat_unit, feat_type = feat_type,
+            view = view, space = space, verbose = verbose
+        )
     }
 
     switch(engine,
@@ -133,8 +144,34 @@ renderSpec <- function(x,
 
 # shared helpers ####
 
+# marks each engine can draw; data endings take any spec
+.spec_engine_marks <- function(engine) {
+    switch(engine,
+        vegalite = names(.spec_vl_marks),
+        .spec_marks
+    )
+}
+
+.spec_check_engine <- function(spec, engine) {
+    marks <- unique(vapply(spec$layers, `[[`, character(1L), "mark"))
+    bad <- setdiff(marks, .spec_engine_marks(engine))
+    if (length(bad)) {
+        stop(sprintf(paste(
+            "[renderSpec] engine \"%s\" cannot draw mark(s): %s.",
+            "Use engine = \"ggplot\", or another mark."
+        ), engine, paste(bad, collapse = ", ")), call. = FALSE)
+    }
+    invisible(TRUE)
+}
+
+# all predicates hold; `negate` keeps the rows they drop
 .spec_filter_rows <- function(dt, f) {
     if (is.null(f)) return(rep(TRUE, nrow(dt)))
+    keep <- Reduce(`&`, lapply(f$preds, .spec_pred_rows, dt = dt))
+    if (isTRUE(f$negate)) !keep else keep
+}
+
+.spec_pred_rows <- function(dt, f) {
     x <- dt[[f$column]]
     v <- f$value
     keep <- switch(f$op,
@@ -153,16 +190,27 @@ renderSpec <- function(x,
 # ggplot ####
 
 .spec_gg_aes <- c(
-    x = "x", y = "y", color = "colour", fill = "fill", size = "size",
-    opacity = "alpha", shape = "shape", text = "label"
+    x = "x", y = "y", color = "colour", fill = "fill", stroke = "colour",
+    strokeWidth = "stroke", size = "size", opacity = "alpha",
+    shape = "shape", text = "label"
 )
 
 .spec_gg_transform <- c(
     linear = "identity", log = "log10", sqrt = "sqrt", symlog = "pseudo_log"
 )
 
+# Points are always filled shapes (21-25), so `color` fills them and
+# `stroke` is the border. A borderless filled shape draws smaller than
+# R's plain dot, which dense spatial plots need.
+.spec_gg_aes_for <- function(ch, mark) {
+    if (mark == "point" && ch == "color") return("fill")
+    .spec_gg_aes[[ch]]
+}
+
 .spec_build_ggplot <- function(r) {
     p <- ggplot2::ggplot() + ggplot2::theme_classic()
+    # spec channel -> the ggplot aesthetics its scale must cover
+    scale_aes <- list()
 
     for (l in r$layers) {
         dt <- r$data[[l$data]]
@@ -170,18 +218,26 @@ renderSpec <- function(x,
 
         mapping <- list()
         params <- list()
+        if (l$mark == "point") {
+            params <- list(shape = 21L, stroke = 0, colour = "black")
+        }
         for (ch in names(l$encoding)) {
             e <- l$encoding[[ch]]
-            aes_name <- .spec_gg_aes[[ch]]
+            aes_name <- .spec_gg_aes_for(ch, l$mark)
             if (e$kind == "value") {
-                params[[aes_name]] <- e$value
+                v <- e$value
+                if (ch == "shape") v <- .spec_shapes[[v]]
+                params[[aes_name]] <- v
                 next
             }
-            if (e$type != "quantitative") {
-                levs <- r$scales[[ch]]$domain %null% sort(unique(dt[[e$column]]))
+            if (e$type %in% c("nominal", "ordinal")) {
+                levs <- r$scales[[ch]]$domain %null%
+                    sort(unique(dt[[e$column]]))
                 dt[[e$column]] <- factor(dt[[e$column]], levels = levs)
             }
             mapping[[aes_name]] <- bquote(.data[[.(e$column)]])
+            params[[aes_name]] <- NULL
+            scale_aes[[ch]] <- union(scale_aes[[ch]], aes_name)
         }
         if (!is.null(r$facet)) {
             fc <- r$facet$column
@@ -206,11 +262,25 @@ renderSpec <- function(x,
         ))
     }
 
-    for (ch in names(r$scales)) {
-        p <- p + .spec_gg_scale(ch, r$scales[[ch]])
+    # e.g. `color` on text and `stroke` on points both land on ggplot's
+    # colour aesthetic, which holds one scale
+    owners <- unlist(lapply(names(scale_aes), function(ch) {
+        stats::setNames(rep(ch, length(scale_aes[[ch]])), scale_aes[[ch]])
+    }))
+    clash <- unique(names(owners)[duplicated(names(owners))])
+    if (length(clash)) {
+        stop(sprintf(paste(
+            "[renderSpec] ggplot draws %s through one `%s` scale.",
+            "Map only one of them, or use a constant."
+        ), paste0("`", unique(owners[names(owners) %in% clash]), "`",
+            collapse = " and "), clash[[1L]]), call. = FALSE)
     }
-    labs <- lapply(r$scales, `[[`, "title")
-    names(labs) <- .spec_gg_aes[names(labs)]
+
+    labs <- list()
+    for (ch in names(scale_aes)) {
+        p <- p + .spec_gg_scale(ch, r$scales[[ch]], scale_aes[[ch]])
+        for (a in scale_aes[[ch]]) labs[[a]] <- r$scales[[ch]]$title
+    }
     p <- p + do.call(ggplot2::labs, labs)
 
     if (!is.null(r$facet)) {
@@ -223,27 +293,28 @@ renderSpec <- function(x,
     p
 }
 
-.spec_gg_scale <- function(ch, s) {
+.spec_gg_scale <- function(ch, s, aesthetics) {
+    if (s$type == "identity") {
+        return(ggplot2::scale_colour_identity(aesthetics = aesthetics))
+    }
     tr <- .spec_gg_transform[[s$transform]]
-    aes_name <- .spec_gg_aes[[ch]]
-    if (ch %in% c("color", "fill")) {
+    if (ch %in% .spec_color_channels) {
         if (s$type == "quantitative") {
-            fun <- if (ch == "color") {
-                ggplot2::scale_colour_gradientn
-            } else {
-                ggplot2::scale_fill_gradientn
-            }
-            return(fun(
+            return(ggplot2::scale_colour_gradientn(
                 colours = s$colors, limits = s$domain, transform = tr,
-                values = .spec_gg_mid_values(s)
+                values = .spec_gg_mid_values(s), aesthetics = aesthetics
             ))
         }
-        fun <- if (ch == "color") {
-            ggplot2::scale_colour_manual
-        } else {
-            ggplot2::scale_fill_manual
-        }
-        return(fun(values = s$colors, limits = names(s$colors)))
+        return(ggplot2::scale_colour_manual(
+            values = s$colors, limits = names(s$colors),
+            aesthetics = aesthetics
+        ))
+    }
+    if (ch == "shape") {
+        return(ggplot2::scale_shape_manual(
+            values = stats::setNames(.spec_shapes[s$shapes], names(s$shapes)),
+            limits = names(s$shapes)
+        ))
     }
     if (s$type != "quantitative" || identical(tr, "identity")) {
         return(NULL)
@@ -274,24 +345,23 @@ renderSpec <- function(x,
 .spec_vl_schema <- "https://vega.github.io/schema/vega-lite/v5.json"
 
 .spec_vl_marks <- c(
-    point = "circle", text = "text", bar = "bar", boxplot = "boxplot",
+    point = "point", text = "text", bar = "bar", boxplot = "boxplot",
     line = "line"
 )
 
 .spec_vl_channels <- c(
-    x = "x", y = "y", color = "color", fill = "fill", size = "size",
-    opacity = "opacity", shape = "shape", text = "text"
+    x = "x", y = "y", color = "color", fill = "fill", stroke = "stroke",
+    strokeWidth = "strokeWidth", size = "size", opacity = "opacity",
+    shape = "shape", text = "text"
 )
 
 # Vega-Lite reads `.` and `[]` in a field name as nested access ("Dim.1")
 .spec_vl_field <- function(x) gsub("([.\\[\\]])", "\\\\\\1", x, perl = TRUE)
 
-# ggplot point size (mm, plus geom_point's default 0.5 stroke) -> Vega-Lite
-# circle area (px^2), at 96 dpi
-.spec_vl_size <- function(s) {
-    d_pt <- s * ggplot2::.pt + 0.5 * ggplot2::.stroke / 2
-    round(pi / 4 * (d_pt * 96 / 72)^2, 1)
-}
+# ggplot units -> Vega-Lite pixels at 96 dpi: point size (mm) to symbol
+# area (px^2), stroke to line width (px)
+.spec_vl_size <- function(s) round(pi / 4 * (s * ggplot2::.pt * 96 / 72)^2, 1)
+.spec_vl_stroke <- function(s) round(s * ggplot2::.stroke / 2, 2)
 
 .spec_build_vegalite <- function(r, data = c("inline", "url"), dir = NULL,
     width = 400) {
@@ -351,14 +421,9 @@ renderSpec <- function(x,
 }
 
 .spec_vl_layer <- function(l, r) {
-    vmark <- .spec_vl_marks[l$mark]
-    if (is.na(vmark)) {
-        stop(sprintf(paste(
-            "[renderSpec] mark \"%s\" has no Vega-Lite equivalent.",
-            "Use engine = \"ggplot\", or another mark."
-        ), l$mark), call. = FALSE)
-    }
-    mark <- list(type = unname(vmark))
+    # unsupported marks were refused by .spec_check_engine()
+    mark <- list(type = .spec_vl_marks[[l$mark]])
+    if (l$mark == "point") mark$filled <- TRUE
 
     enc <- list()
     for (ch in names(l$encoding)) {
@@ -367,7 +432,14 @@ renderSpec <- function(x,
         if (e$kind == "value") {
             v <- e$value
             if (ch == "size" && l$mark == "point") v <- .spec_vl_size(v)
+            if (ch == "strokeWidth") v <- .spec_vl_stroke(v)
             enc[[vch]] <- list(value = v)
+            next
+        }
+        if (e$type == "identity") {
+            # `scale: null` draws the field's values as colours
+            enc[[vch]] <- list(field = .spec_vl_field(e$column),
+                type = "nominal", scale = NULL)
             next
         }
         enc[[vch]] <- c(
@@ -379,16 +451,25 @@ renderSpec <- function(x,
     if (l$mark == "bar" && is.null(enc$y)) {
         enc$y <- list(aggregate = "count", type = "quantitative")
     }
+    if (l$mark == "point") {
+        # same defaults as the ggplot side: black border of width 0
+        enc$stroke <- enc$stroke %null% list(value = "black")
+        enc$strokeWidth <- enc$strokeWidth %null% list(value = 0)
+    }
 
     out <- list(mark = mark, encoding = enc)
     if (!is.null(l$filter)) {
-        f <- l$filter
-        pred <- list(field = .spec_vl_field(f$column))
-        pred[[f$op]] <- if (f$op %in% c("oneOf", "range")) {
-            I(f$value)
-        } else {
-            f$value
-        }
+        preds <- lapply(l$filter$preds, function(f) {
+            pred <- list(field = .spec_vl_field(f$column))
+            pred[[f$op]] <- if (f$op %in% c("oneOf", "range")) {
+                I(f$value)
+            } else {
+                f$value
+            }
+            pred
+        })
+        pred <- if (length(preds) == 1L) preds[[1L]] else list(and = preds)
+        if (isTRUE(l$filter$negate)) pred <- list(not = pred)
         out$transform <- list(list(filter = pred))
     }
     out
@@ -401,7 +482,11 @@ renderSpec <- function(x,
         if (!identical(s$transform, "linear")) sc$type <- s$transform
         if (ch %in% c("x", "y")) sc$zero <- FALSE
     }
-    if (ch %in% c("color", "fill")) {
+    if (ch == "shape") {
+        sc$domain <- I(s$domain)
+        sc$range <- I(unname(s$shapes))
+    }
+    if (ch %in% .spec_color_channels) {
         if (s$type == "quantitative") {
             sc$domain <- I(s$domain)
             sc$range <- I(unname(s$colors))
