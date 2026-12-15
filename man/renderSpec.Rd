@@ -7,7 +7,7 @@
 renderSpec(
   x,
   spec = NULL,
-  engine = c("ggplot", "vegalite", "data.table", "arrowstream", "parquet"),
+  engine = c("ggplot", "vegalite", "fastplotr", "data.table", "arrowstream", "parquet"),
   spat_unit = NULL,
   feat_type = NULL,
   view = NULL,
@@ -38,6 +38,11 @@ See \code{\link[=resolveSpec]{resolveSpec()}}.}
 \item \code{vegalite}: \code{data} (\code{"inline"} (default) or \code{"url"}), \code{dir} (where
 \code{"url"} data files are written), \code{file} (write the spec as JSON),
 \code{width} (default 400).
+\item \code{fastplotr}: \code{file} (save to a .png, .pdf or .svg), \code{width} / \code{height}
+(pixels; the one left out follows the data's aspect, default 1200 on the
+longer side), \code{dpi} (default 300), \code{backend} (\code{"auto"}, \code{"fastplotR"} or
+\code{"rust"}; left out, fastplotR's \code{sp.backend} option or \code{"auto"}),
+\code{legend_position} (left out, fastplotR's default).
 \item \code{parquet}: \code{dir} (required).
 }}
 
@@ -57,7 +62,7 @@ change save_name in save_param}
 }
 \value{
 depends on \code{engine}: a ggplot object, a \code{vegaliteSpec} list, a
-named list of data.tables or nanoarrow streams, or the written parquet
+fastplotR \code{sp_canvas}, a named list of data.tables or nanoarrow streams, or the written parquet
 paths.
 }
 \description{
@@ -68,6 +73,11 @@ description to something else.
 Giotto plot.
 \item \code{"vegalite"}: a Vega-Lite spec (a list) with the prepared data either
 inline or written beside it. Write it with \code{engine_param$file}.
+\item \code{"fastplotr"}: a fastplotR plot (\code{sp_canvas}), drawn when saved with
+\code{fastplotR::sp_save()} or \code{engine_param$file}. Spatial point and text
+layers only. fastplotR picks its own backend (grid or Rust) unless
+\code{engine_param$backend} says otherwise. Experimental; needs fastplotR's
+\code{sp_} API.
 \item \code{"data.table"}, \code{"arrowstream"}, \code{"parquet"}: the prepared tables
 only, one per spatial unit and feature type, for engines outside R.
 Columns are \code{cell_ID} plus one per field.

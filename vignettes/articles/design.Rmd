@@ -460,6 +460,15 @@ outside R — the same tables the R engines draw from, before layer filters.
 Marks an engine cannot draw are refused before resolving, so they cost no
 fetch.
 
+**fastplotR takes mapped colours, not scales.** `"fastplotr"` hands
+fastplotR's `sp_` API explicit points and text with one colour per row,
+mapped from the resolved scales exactly as the ggplot engine maps them, so
+the two agree point for point; the legend or colour bar is built from the
+same scale. Which renderer draws (grid, or Rust past a visible-size
+threshold) is left to fastplotR's `backend = "auto"`, and guide placement to
+its defaults. Channels fastplotR has no equivalent for (mapped size or
+opacity, point borders, facets, a plot title) are refused, not dropped.
+
 **Not yet covered:** rasterizing large point layers (when to switch is still
 open); polygon, image and network layers; aggregation transforms
 (e.g. cluster-centre labels); `giottoMulti`; a references-only resolve mode
