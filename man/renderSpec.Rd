@@ -38,6 +38,13 @@ See \code{\link[=resolveSpec]{resolveSpec()}}.}
 \item \code{vegalite}: \code{data} (\code{"inline"} (default) or \code{"url"}), \code{dir} (where
 \code{"url"} data files are written), \code{file} (write the spec as JSON),
 \code{width} (default 400).
+\item \code{ggplot}: \code{points} (\code{"auto"} (default), \code{"vector"} or \code{"raster"}) and
+\code{raster_threshold}. \code{"auto"} draws point layers with
+\code{scattermore::geom_scattermore()} once the plot draws at least
+\code{raster_threshold} points in total (after filters), default
+\code{getOption("giotto.plot_raster_threshold", 1e5)}. The raster's resolution
+is \code{giotto.plot_point_raster}, as for the other plot functions.
+Rasterized points take a constant size and no border or shape.
 \item \code{fastplotr}: \code{file} (save to a .png, .pdf or .svg), \code{width} / \code{height}
 (pixels; the one left out follows the data's aspect, default 1200 on the
 longer side), \code{dpi} (default 300), \code{backend} (\code{"auto"}, \code{"fastplotR"} or
@@ -62,8 +69,8 @@ change save_name in save_param}
 }
 \value{
 depends on \code{engine}: a ggplot object, a \code{vegaliteSpec} list, a
-fastplotR \code{sp_canvas}, a named list of data.tables or nanoarrow streams, or the written parquet
-paths.
+fastplotR \code{sp_canvas}, a named list of data.tables or nanoarrow streams,
+or the written parquet paths.
 }
 \description{
 Draw a \code{\link[=plotSpec]{plotSpec()}} with an engine, or hand its prepared data and plot

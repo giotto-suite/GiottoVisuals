@@ -36,6 +36,13 @@
 #' * `vegalite`: `data` (`"inline"` (default) or `"url"`), `dir` (where
 #'   `"url"` data files are written), `file` (write the spec as JSON),
 #'   `width` (default 400).
+#' * `ggplot`: `points` (`"auto"` (default), `"vector"` or `"raster"`) and
+#'   `raster_threshold`. `"auto"` draws point layers with
+#'   `scattermore::geom_scattermore()` once the plot draws at least
+#'   `raster_threshold` points in total (after filters), default
+#'   `getOption("giotto.plot_raster_threshold", 1e5)`. The raster's resolution
+#'   is `giotto.plot_point_raster`, as for the other plot functions.
+#'   Rasterized points take a constant size and no border or shape.
 #' * `fastplotr`: `file` (save to a .png, .pdf or .svg), `width` / `height`
 #'   (pixels; the one left out follows the data's aspect, default 1200 on the
 #'   longer side), `dpi` (default 300), `backend` (`"auto"`, `"fastplotR"` or
@@ -45,8 +52,8 @@
 #' @inheritParams plot_output_params
 #' @param verbose be verbose
 #' @returns depends on `engine`: a ggplot object, a `vegaliteSpec` list, a
-#' fastplotR `sp_canvas`, a named list of data.tables or nanoarrow streams, or the written parquet
-#' paths.
+#' fastplotR `sp_canvas`, a named list of data.tables or nanoarrow streams,
+#' or the written parquet paths.
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec(coord = "fixed") +
@@ -109,7 +116,12 @@ renderSpec <- function(x,
 
     switch(engine,
         ggplot = {
-            p <- .spec_build_ggplot(r)
+            p <- .spec_build_ggplot(r,
+                points = engine_param$points %null% "auto",
+                threshold = engine_param$raster_threshold %null%
+                    getOption("giotto.plot_raster_threshold", 1e5),
+                verbose = verbose
+            )
             if (is.null(gobject)) {
                 # no instructions to read: show only when asked
                 if (isTRUE(show_plot)) print(p)
@@ -228,31 +240,69 @@ renderSpec <- function(x,
 # Points are always filled shapes (21-25), so `color` fills them and
 # `stroke` is the border. A borderless filled shape draws smaller than
 # R's plain dot, which dense spatial plots need.
-.spec_gg_aes_for <- function(ch, mark) {
-    if (mark == "point" && ch == "color") return("fill")
+.spec_gg_aes_for <- function(ch, mark, raster = FALSE) {
+    # rasterized points are plain dots: `color` is their colour
+    if (mark == "point" && ch == "color" && !raster) return("fill")
     .spec_gg_aes[[ch]]
 }
 
-.spec_build_ggplot <- function(r) {
+.spec_build_ggplot <- function(r, points = "auto", threshold = 1e5,
+    verbose = NULL) {
+    points <- match.arg(points, c("auto", "vector", "raster"))
     p <- ggplot2::ggplot() + ggplot2::theme_classic()
     # spec channel -> the ggplot aesthetics its scale must cover
     scale_aes <- list()
 
-    for (l in r$layers) {
+    # One switch for the whole plot, on the points it draws, as fastplotR's
+    # backend = "auto" decides on what the view shows.
+    drawn <- lapply(r$layers, function(l) {
         dt <- r$data[[l$data]]
-        dt <- dt[.spec_filter_rows(dt, l$filter)]
+        dt[.spec_filter_rows(dt, l$filter)]
+    })
+    n_points <- sum(vapply(seq_along(drawn), function(i) {
+        if (r$layers[[i]]$mark == "point") nrow(drawn[[i]]) else 0L
+    }, numeric(1L)))
+    raster <- points == "raster" || (points == "auto" && n_points >= threshold)
+    if (raster && points == "auto") {
+        vmsg(.v = verbose, sprintf(paste(
+            "[renderSpec] %s drawn points >= raster_threshold %s:",
+            "rasterizing points. Use engine_param = list(points = \"vector\")",
+            "to keep them as shapes."
+        ), format(n_points, big.mark = ","), format(threshold, big.mark = ",")))
+    }
+    if (raster) {
+        package_check("scattermore", repository = "CRAN")
+        pixels <- .spec_gg_raster_pixels(r)
+    }
+
+    for (i in seq_along(r$layers)) {
+        l <- r$layers[[i]]
+        dt <- drawn[[i]]
+        ras <- raster && l$mark == "point"
 
         mapping <- list()
         params <- list()
         if (l$mark == "point") {
-            params <- list(shape = 21L, stroke = 0, colour = "black")
+            params <- if (ras) {
+                list(pixels = pixels, pointsize = 1.5)
+            } else {
+                list(shape = 21L, stroke = 0, colour = "black")
+            }
         }
         for (ch in names(l$encoding)) {
             e <- l$encoding[[ch]]
-            aes_name <- .spec_gg_aes_for(ch, l$mark)
+            if (ras && !.spec_gg_raster_ok(ch, e)) {
+                stop(sprintf(paste(
+                    "[renderSpec] rasterized points cannot draw `%s` as",
+                    "given. Use engine_param = list(points = \"vector\")."
+                ), ch), call. = FALSE)
+            }
+            if (ras && ch %in% c("stroke", "strokeWidth", "shape")) next
+            aes_name <- .spec_gg_aes_for(ch, l$mark, ras)
             if (e$kind == "value") {
                 v <- e$value
                 if (ch == "shape") v <- .spec_shapes[[v]]
+                if (ras && ch == "size") aes_name <- "pointsize"
                 params[[aes_name]] <- v
                 next
             }
@@ -271,7 +321,11 @@ renderSpec <- function(x,
         }
 
         geom <- switch(l$mark,
-            point = ggplot2::geom_point,
+            point = if (ras) {
+                scattermore::geom_scattermore
+            } else {
+                ggplot2::geom_point
+            },
             text = ggplot2::geom_text,
             bar = if (is.null(l$encoding$y)) {
                 ggplot2::geom_bar
@@ -317,6 +371,29 @@ renderSpec <- function(x,
     if (identical(r$coord, "fixed")) p <- p + ggplot2::coord_fixed()
     if (!is.null(r$title)) p <- p + ggplot2::ggtitle(r$title)
     p
+}
+
+# scattermore draws dots of one size; a border, a shape or a mapped size
+# has nothing to land on
+.spec_gg_raster_ok <- function(ch, e) {
+    if (e$kind != "value") return(ch %in% c("x", "y", "color", "opacity"))
+    switch(ch,
+        strokeWidth = all(e$value == 0),
+        shape = identical(e$value, "circle"),
+        TRUE
+    )
+}
+
+# giotto.plot_point_raster pixels, shaped to the data's extent
+.spec_gg_raster_pixels <- function(r) {
+    px <- getOption("giotto.plot_point_raster", 5e5)
+    dims <- vapply(c("x", "y"), function(ch) {
+        s <- r$scales[[ch]]
+        if (is.null(s) || s$type != "quantitative") return(NA_real_)
+        diff(s$domain)
+    }, numeric(1L))
+    if (anyNA(dims) || any(dims <= 0)) return(rep(ceiling(sqrt(px)), 2L))
+    ceiling(dims * sqrt(px / prod(dims)))
 }
 
 .spec_gg_scale <- function(ch, s, aesthetics) {
