@@ -35,6 +35,7 @@ Imports:
     igraph (>= 1.2.4.1),
     methods,
     plotly,
+    rlang,
     scales (>= 1.0.0),
     scattermore,
     stats,

@@ -8,16 +8,9 @@
 \alias{specFacet}
 \title{Plot specs}
 \usage{
-plotSpec(
-  ...,
-  spat_unit = NULL,
-  feat_type = NULL,
-  facet = NULL,
-  coord = c("cartesian", "fixed"),
-  title = NULL
-)
+plotSpec(..., facet = NULL, coord = c("cartesian", "fixed"), title = NULL)
 
-specLayer(mark, ..., filter = NULL, name = NULL)
+specLayer(mark, ..., filter = NULL, background = NULL, name = NULL)
 
 specField(
   feats,
@@ -42,9 +35,6 @@ specFacet(by, ncol = NULL)
 \item{...}{\code{plotSpec()}: components to add, as with \code{+}.
 \code{specLayer()}: encoding channels, see \strong{Channels}.}
 
-\item{spat_unit, feat_type}{default spatial unit and feature type for every
-field in the spec. Fields and layers may set their own.}
-
 \item{facet}{a \code{\link[=specFacet]{specFacet()}}.}
 
 \item{coord}{\code{"cartesian"} or \code{"fixed"}. \code{"fixed"} keeps one x unit equal
@@ -55,10 +45,18 @@ to one y unit, which spatial coordinates need.}
 \item{mark}{one of \code{"point"}, \code{"text"}, \code{"bar"}, \code{"boxplot"},
 \code{"violin"} or \code{"line"}.}
 
-\item{filter}{optional. A field predicate selecting the rows this layer
-draws, as a list with \code{field} plus one of \code{equal}, \code{oneOf}, \code{range},
-\code{lt}, \code{lte}, \code{gt}, \code{gte}, following Vega-Lite. \code{field} takes the same
-inputs as a channel.}
+\item{filter}{optional. Selects the rows this layer draws. A field
+predicate is a list with \code{field} plus one of \code{equal}, \code{oneOf}, \code{range},
+\code{lt}, \code{lte}, \code{gt}, \code{gte}, following Vega-Lite; \code{field} takes the same
+inputs as a channel, except bare names: \code{list()} evaluates them, so
+write \code{field = "leiden_clus"}. Pass a list of predicates to require all of
+them.}
+
+\item{background}{optional, point layers with a \code{filter} only. Also draw
+the rows the filter drops, underneath and without a legend. \code{TRUE} uses
+light grey, size 1, opacity 0.1 (as \code{\link[=spatPlot2D]{spatPlot2D()}}'s \verb{other_*}
+defaults); a named list of constants (\code{color}, \code{size}, \code{opacity},
+\code{stroke}, \code{strokeWidth}, \code{shape}) overrides them.}
 
 \item{name}{optional layer name.}
 
@@ -100,7 +98,7 @@ on.
 
 Components are combined with \code{+}:
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{plotSpec(spat_unit = "cell") +
+\if{html}{\out{<div class="sourceCode">}}\preformatted{plotSpec() +
     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
 }\if{html}{\out{</div>}}
 
@@ -120,18 +118,35 @@ types (\code{quantitative}, \code{nominal}, \code{ordinal}) and scale types.
 }}
 \section{Channels}{
 
-Channels are \code{x}, \code{y}, \code{color}, \code{fill}, \code{size}, \code{opacity}, \code{shape} and
-\code{text}. Each takes one of:
+Channels are \code{x}, \code{y}, \code{color}, \code{fill}, \code{stroke}, \code{strokeWidth}, \code{size},
+\code{opacity}, \code{shape} and \code{text}. As in \code{\link[ggplot2:aes]{ggplot2::aes()}}, a bare name is
+data: \code{x = sdimx} looks up \code{sdimx} in the object and never reads a
+variable of that name. Inject a variable's value with \verb{!!}
+(\code{color = !!my_colors}). Other inputs are evaluated, and each channel
+takes one of:
 \itemize{
-\item a single string: a name looked up in the object, as with
-\code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}. For \code{color} and \code{fill}, a colour name or
-hex code is used as a constant instead.
+\item a bare name, or a single string: a name looked up in the object, as with
+\code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}. For \code{color}, \code{fill} and \code{stroke}, a colour
+name or
+hex code is used as a constant unless the object has a feature or cell
+metadata column of that name, which wins (reported). Use \code{I()} to force
+the colour.
 \item a \code{\link[=specField]{specField()}} or \code{\link[GiottoClass:svkey]{GiottoClass::svkey()}}: a name with its location
 (expression values, dim reduction, ...) spelled out.
 \item a number, or anything wrapped in \code{I()}: a constant for every row.
-\item a vector named by cell ID: values supplied directly. A spec holding one
-is no longer serializable.
+\item a vector named by cell ID: values supplied directly. For the colour
+channels, a vector of colours is drawn as given, with no palette. A spec
+holding one is no longer serializable. Unnamed vectors are refused:
+rows are matched by ID because a view or filter changes their order.
 }
+
+Points are always drawn as filled shapes with a border: \code{color} (or
+\code{fill}) is the fill, \code{stroke} the border colour (default black) and
+\code{strokeWidth} its width (default 0). A borderless filled shape can be
+drawn smaller than R's plain dot. \code{stroke} and \code{strokeWidth} apply to
+points only. A constant \code{shape} is one of \code{"circle"}, \code{"square"},
+\code{"diamond"}, \code{"triangle-up"}, \code{"triangle-down"}; a mapped one takes at
+most those five levels.
 }
 
 \examples{
