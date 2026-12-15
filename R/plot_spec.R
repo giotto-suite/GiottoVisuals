@@ -347,10 +347,37 @@ specFacet <- function(by, ncol = NULL) {
         stop("[specLayer] an svkey channel must name exactly one feat.",
             call. = FALSE)
     }
-    args <- lapply(.spec_key_params, function(p) methods::slot(k, p))
-    names(args) <- .spec_key_params
+    if (!is.null(k@reduction) || !is.null(k@nn_type)) {
+        stop("[specLayer] an svkey channel cannot carry `reduction` or ",
+            "`nn_type`.", call. = FALSE)
+    }
+    # An svkey stores its slot's item as `name` (GiottoClass >= 0.8.7); a
+    # field keeps the per-slot param it was built from.
+    args <- list(slot = k@slot, spat_unit = k@spat_unit,
+        feat_type = k@feat_type)
+    if (!is.null(k@name)) {
+        p <- .spec_slot_name_params[[k@slot %null% ""]]
+        if (is.null(p)) {
+            stop(sprintf(
+                "[specLayer] an svkey naming an item needs one of the slots: %s",
+                paste(names(.spec_slot_name_params), collapse = ", ")
+            ), call. = FALSE)
+        }
+        args[[p]] <- k@name
+    }
+    args$dim_reduction_to_use <- k@reduction_method
+    # a name param implies its slot
+    if (!is.null(k@name) || !is.null(k@reduction_method)) args$slot <- NULL
     do.call(specField, c(list(feats = k@feats), args))
 }
+
+.spec_slot_name_params <- c(
+    expression = "expression_values",
+    spatial_locs = "spat_loc_name",
+    spatial_enrichment = "spat_enr_name",
+    spatial_info = "poly_info",
+    dimension_reduction = "dim_reduction_name"
+)
 
 .spec_filter_ops <- c("equal", "oneOf", "range", "lt", "lte", "gt", "gte")
 
