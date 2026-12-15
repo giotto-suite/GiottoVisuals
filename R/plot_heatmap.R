@@ -11,13 +11,26 @@
 #' @param cor correlation score to calculate distance
 #' (e.g. "pearson", "spearman")
 #' @param distance distance method to use for hierarchical clustering,
-#' default to "ward.D"
+#' default to "ward.D". Not used when `cluster_custom_order` is given.
+#' @param cluster_custom_order optional character vector giving the order of
+#' the clusters on both axes, e.g. the leaf order of a cluster tree,
+#' `tree$labels[tree$order]`. It must name every cluster shown, once. When
+#' given, the clusters are not clustered here and no dendrogram is drawn: the
+#' order is an arrangement, and the plot makes no claim about structure.
+#' @inheritParams gmulti_params
 #' @inheritDotParams ComplexHeatmap::Heatmap
 #' @details Correlation heatmap of selected clusters.
-#' @returns ggplot
+#' @returns a `ComplexHeatmap` `Heatmap` object
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium", verbose = FALSE)
 #' showClusterHeatmap(g, cluster_column = "leiden_clus")
+#'
+#' # in the leaf order of a cluster tree
+#' tree <- Giotto::calculateClusterTree(g, cluster_column = "leiden_clus")
+#' showClusterHeatmap(g,
+#'     cluster_column = "leiden_clus",
+#'     cluster_custom_order = tree$labels[tree$order]
+#' )
 #'
 #' @export
 showClusterHeatmap <- function(gobject,
@@ -33,9 +46,14 @@ showClusterHeatmap <- function(gobject,
     save_plot = NULL,
     save_param = list(),
     default_save_name = "showClusterHeatmap",
+    view = NULL,
+    cluster_custom_order = NULL,
     ...) {
     # package Check
     package_check(pkg_name = "ComplexHeatmap", repository = "Bioc")
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "expression", "spatial_enrichment"),
+        spat_unit = spat_unit, feat_type = feat_type)
 
     # Set feat_type and spat_unit
     spat_unit <- set_default_spat_unit(
@@ -51,7 +69,9 @@ showClusterHeatmap <- function(gobject,
 
     ## correlation
     cor <- match.arg(cor, c("pearson", "spearman"))
-    values <- match.arg(expression_values, c("normalized", "scaled", "custom"))
+    # any expression name, not only the three standard ones
+    values <- match.arg(expression_values,
+        unique(c("normalized", "scaled", "custom", expression_values)))
 
     ## subset expression data
     if (feats[1] != "all") {
@@ -78,8 +98,26 @@ showClusterHeatmap <- function(gobject,
 
     # correlation
     cormatrix <- cor_flex(x = testmatrix, method = cor)
-    cordist <- stats::as.dist(1 - cormatrix, diag = TRUE, upper = TRUE)
-    corclus <- stats::hclust(d = cordist, method = distance)
+    if (!is.null(cluster_custom_order)) {
+        # an arrangement only: no clustering here, so no dendrogram drawn
+        ord <- as.character(cluster_custom_order)
+        missing_clus <- setdiff(colnames(cormatrix), ord)
+        extra_clus <- setdiff(ord, colnames(cormatrix))
+        if (length(missing_clus) || length(extra_clus) || anyDuplicated(ord)) {
+            stop("[showClusterHeatmap] `cluster_custom_order` must name every ",
+                "cluster shown, once.",
+                if (length(missing_clus)) paste0("\n  missing: ",
+                    paste(missing_clus, collapse = ", ")),
+                if (length(extra_clus)) paste0("\n  not in the data: ",
+                    paste(extra_clus, collapse = ", ")),
+                call. = FALSE)
+        }
+        cormatrix <- cormatrix[ord, ord, drop = FALSE]
+        corclus <- FALSE
+    } else {
+        cordist <- stats::as.dist(1 - cormatrix, diag = TRUE, upper = TRUE)
+        corclus <- stats::hclust(d = cordist, method = distance)
+    }
 
     hmap <- ComplexHeatmap::Heatmap(
         matrix = cormatrix,
@@ -139,6 +177,7 @@ showClusterHeatmap <- function(gobject,
 #' @param feat_label_selection subset of features to show on y-axis
 #' @param axis_text_y_size size for y-axis text
 #' @param legend_nrows number of rows for the cluster legend
+#' @inheritParams gmulti_params
 #' @returns ggplot
 #' @details If you want to display many features there are 2 ways to proceed:
 #' \itemize{
@@ -180,7 +219,11 @@ plotHeatmap <- function(gobject,
     return_plot = NULL,
     save_plot = NULL,
     save_param = list(),
-    default_save_name = "plotHeatmap") {
+    default_save_name = "plotHeatmap",
+    view = NULL) {
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "expression", "spatial_enrichment"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # deprecate
     if (GiottoUtils::is_present(gradient_colors)) {
         deprecate_warn(
@@ -436,6 +479,7 @@ plotHeatmap <- function(gobject,
 #' @param y_text_size size of y-axis text
 #' @param strip_text_size size of strip text
 #' @param plot_title deprecated. Use title param
+#' @inheritParams gmulti_params
 #' @details Creates heatmap for the average expression of selected features
 #' in the different annotation/cluster groups.
 #' Calculation of cluster or feature order is done on the provided expression
@@ -483,7 +527,11 @@ plotMetaDataHeatmap <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "plotMetaDataHeatmap") {
+        default_save_name = "plotMetaDataHeatmap",
+        view = NULL) {
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "expression", "spatial_enrichment"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # deprecate
     if (GiottoUtils::is_present(plot_title)) {
         deprecate_warn(
@@ -758,27 +806,15 @@ plotMetaDataHeatmap <- function(
 
 
             # print, return and save parameters
-            show_plot <- ifelse(is.na(show_plot),
-                readGiottoInstructions(
-                    gobject,
-                    param = "show_plot"
-                ),
-                show_plot
-            )
-            save_plot <- ifelse(is.na(save_plot),
-                readGiottoInstructions(
-                    gobject,
-                    param = "save_plot"
-                ),
-                save_plot
-            )
-            return_plot <- ifelse(is.na(return_plot),
-                readGiottoInstructions(
-                    gobject,
-                    param = "return_plot"
-                ),
-                return_plot
-            )
+            if (is.null(show_plot) || is.na(show_plot)) {
+                show_plot <- readGiottoInstructions(gobject, param = "show_plot")
+            }
+            if (is.null(save_plot) || is.na(save_plot)) {
+                save_plot <- readGiottoInstructions(gobject, param = "save_plot")
+            }
+            if (is.null(return_plot) || is.na(return_plot)) {
+                return_plot <- readGiottoInstructions(gobject, param = "return_plot")
+            }
 
 
             ## print plot
@@ -837,6 +873,7 @@ plotMetaDataHeatmap <- function(
 #' @param y_text_size size of y-axis text
 #' @param y_axis_title character. default is "genes".
 #' @param strip_text_size size of strip text
+#' @inheritParams gmulti_params
 #' @details Creates heatmap for the average values of selected value columns
 #' in the different annotation groups.
 #' @seealso \code{\link{plotMetaDataHeatmap}} for feature expression instead
@@ -872,7 +909,11 @@ plotMetaDataCellsHeatmap <- function(gobject,
     return_plot = NULL,
     save_plot = NULL,
     save_param = list(),
-    default_save_name = "plotMetaDataCellsHeatmap") {
+    default_save_name = "plotMetaDataCellsHeatmap",
+    view = NULL) {
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "expression", "spatial_enrichment"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # deprecate
     if (GiottoUtils::is_present(midpoint)) {
         deprecate_warn(
@@ -1183,8 +1224,18 @@ plotMetaDataCellsHeatmap <- function(gobject,
     )
 
     ## data.table ##
+    # Coerce through dgCMatrix rather than calling `as.matrix()` on whatever
+    # `getExpression()` returned. A disk-backed store has no `as.matrix()`
+    # method, and giving it one would be the wrong fix: `as.matrix()` means
+    # dense, so a backed carrier would densify with none of the size checks
+    # its own materialization path applies. Going via dgCMatrix keeps that
+    # path, and every in-memory carrier used here -- base matrix, dgCMatrix,
+    # DelayedArray, IterableMatrix -- answers it too.
+    #
+    # `melt_matrix()` needs a base array (it calls `as.data.frame.table()`),
+    # so the result is dense either way; only the route differs.
     subset_values_DT <- melt_matrix(
-        as.matrix(subset_values),
+        as.matrix(methods::as(subset_values, "dgCMatrix")),
         varnames = c("feats", "cells"),
         value.name = "expression",
         as.is = TRUE

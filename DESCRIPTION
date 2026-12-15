@@ -1,6 +1,6 @@
 Package: GiottoVisuals
 Title: Visuals for the Giotto spatial biology analysis ecosystem
-Version: 0.2.15
+Version: 0.2.16
 Authors@R: c(
 	person("Ruben", "Dries", email = "rubendries@gmail.com",
 		 role = c("aut", "cre"), comment = c(ORCID = "0000-0001-7650-7754")),
@@ -21,7 +21,6 @@ Encoding: UTF-8
 URL: https://giotto-suite.github.io/Giotto/, https://github.com/giotto-suite/Giotto, https://giotto-suite.github.io/GiottoVisuals/
 BugReports: https://github.com/giotto-suite/Giotto/issues
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.3
 Depends:
     R (>= 4.5.0)
 Imports:
@@ -31,7 +30,7 @@ Imports:
     data.table,
     ggplot2 (>= 3.1.1),
     GiottoUtils (>= 0.1.12),
-    GiottoClass (>= 0.5.1),
+    GiottoClass (>= 0.8.3),
     ggrepel,
     igraph (>= 1.2.4.1),
     methods,
@@ -68,8 +67,8 @@ Suggests:
     knitr,
     rmarkdown
 Remotes:
-    giotto-suite/GiottoUtils,
-    giotto-suite/GiottoClass
+    giotto-suite/GiottoUtils@dev,
+    giotto-suite/GiottoClass@gsource
 Config/testthat/edition: 3
 Collate: 
     'aux_defaults.R'
@@ -86,16 +85,17 @@ Collate:
     'gg_param.R'
     'gg_settings.R'
     'globals.R'
+    'gmulti.R'
     'gstop.R'
     'mixcolor.R'
-    'plot_dendrogram.R'
+    'plot_cluster_tree.R'
     'plot_dotplot.R'
     'plot_heatmap.R'
+    'plot_label_composition.R'
     'plot_ridge.R'
     'plot_sankey.R'
     'plot_scatter.R'
     'plot_violin.R'
-    'spatialDE_visuals.R'
     'suite_reexports.R'
     'vis_spatial_gg.R'
     'vis_spatial_in_situ.R'
@@ -104,3 +104,4 @@ Collate:
     'zzz.R'
 biocViews: Software, Technology, Spatial
 VignetteBuilder: knitr
+Config/roxygen2/version: 8.0.0

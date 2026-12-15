@@ -55,7 +55,9 @@ dimCellPlot2D(
   return_plot = NULL,
   save_plot = NULL,
   save_param = list(),
-  default_save_name = "dimCellPlot2D"
+  default_save_name = "dimCellPlot2D",
+  view = NULL,
+  samples = NULL
 )
 
 dimCellPlot(gobject, ...)
@@ -168,6 +170,18 @@ see \code{\link{showSaveParameters}}}
 
 \item{default_save_name}{default save name for saving, don't change,
 change save_name in save_param}
+
+\item{view}{character. Name of a \link[GiottoClass:giottoView-class]{GiottoClass::giottoView} slotted on
+\code{gobject}. When supplied, the object is narrowed through
+\code{\link[GiottoClass:resolveRecipe]{GiottoClass::resolveRecipe()}} once before any data is fetched, so every slot
+read in the plot shares one resolver pass. A recipe object is not accepted —
+it has no name, so nothing downstream could say which view a figure came
+from.}
+
+\item{samples}{character. On a \code{giottoMulti}, which children to draw one
+panel each for. \code{NULL} (default) means all of them, or a \code{combinedSpace}'s
+members when \code{space} names one; \code{":all:"} is the explicit form of the
+default. Ignored for a plain \code{giotto}.}
 
 \item{...}{dimCellPlot(...) passes to dimCellPlot2D()}
 }

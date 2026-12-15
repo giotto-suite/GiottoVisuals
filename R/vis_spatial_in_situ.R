@@ -44,6 +44,7 @@
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
 #' @param verbose be verbose
 #' @param ... additional params to pass to [spatValues()]
+#' @inheritParams gmulti_params
 #' @returns ggplot
 #' @examples
 #' g <- GiottoData::loadGiottoMini("vizgen")
@@ -152,11 +153,25 @@ spatInSituPlotPoints <- function(
         save_param = list(),
         default_save_name = "spatInSituPlotPoints",
         verbose = TRUE,
+        view = NULL,
+        space = NULL,
+        samples = NULL,
         ...) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatInSituPlotPoints,
+            named = mget(setdiff(names(formals()), "...")),
+            dots = list(...),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
     # currently not intended for more than one thing to plot
     checkmate::assert_character(polygon_fill, null.ok = TRUE, len = 1L)
     handle_errors({
-    # set polygon_feat_type
+    # set polygon_feat_type -- resolved BEFORE any narrowing, both because
+    # the window below needs a spat_unit to take its extent from and because
+    # which polygon sets exist is not a thing a view should be able to change
     avail_poly_names <- list_spatial_info_names(gobject = gobject)
     if (polygon_feat_type == "cell" &&
         !"cell" %in% avail_poly_names) {
@@ -168,6 +183,22 @@ spatInSituPlotPoints <- function(
             )
         }
     }
+
+    # `xlim` / `ylim` are a crop, so they compose with `view` rather than
+    # running beside it: the window is appended as a step onto a scratch copy
+    # of whatever view the caller named, and that composed view is what gets
+    # resolved. One pass for both, and the sub-layers below take a gobject
+    # already narrowed to the window -- see `.sissp_window_view()`.
+    .win <- .sissp_window_view(gobject, spat_unit = polygon_feat_type,
+        xlim = xlim, ylim = ylim, view = view)
+
+    # Pre-narrow once for the slots this plot reads (polygons, points,
+    # locations, enrichment, expression-for-fill, metadata, images).
+    gobject <- .gg_resolve(.win$gobject, .win$view, space,
+        slots = c("cell_metadata", "spatial_info", "spatial_locs",
+            "spatial_enrichment", "feat_info", "feat_metadata",
+            "expression", "images"),
+        spat_unit = polygon_feat_type, feat_type = feat_type)
 
     send_warn <- getOption("giotto.warn_sispp_feats", TRUE)
     if (is.null(feats) && send_warn) {
@@ -250,8 +281,6 @@ spatInSituPlotPoints <- function(
             polygon_feat_type = polygon_feat_type,
             feat_type = feat_type,
             remove_background_polygon = remove_background_polygon,
-            xlim = xlim,
-            ylim = ylim,
             polygon_fill = polygon_fill,
             spat_loc_name = spat_loc_name,
             spat_enr_name = spat_enr_name,
@@ -372,12 +401,64 @@ spatInSituPlotPoints <- function(
     plot
 }
 
+# Record `xlim` / `ylim` as a crop step on a scratch view, and return the
+# gobject carrying it together with that view's name.
+#
+# The window used to be handed to `combineCellData()`, which cropped the
+# polygon carrier eagerly. That works on a `SpatVector` and not on a
+# disk-backed store, where neither `crop()` nor `terra::geom()` has a route --
+# a crop STEP does, because it resolves through whichever view coordinator the
+# object registers. So the window is expressed the same way a user-supplied
+# view is, and takes the same path.
+#
+# The view is scratch: the gobject carrying it is local to the plotting call
+# and never returned, so nothing is left on the user's object. The name is
+# chosen to avoid collision with anything already slotted.
+#
+# `geom = "poly"` rather than the `centroid` default, to match the eager
+# behaviour this replaces -- cropping the polygon carrier kept a polygon
+# overlapping the window even when its centroid fell outside.
+#
+# Stacking: a caller-supplied view is copied onto the scratch name first and
+# the window's crop step is appended to it, so the window lands last. The two
+# resolve together in one pass -- the window is a crop, so it composes with a
+# view rather than running beside it. Landing last is the reading that matches
+# what the eager crop did: the window is the frame the user is looking at, and
+# it applies to whatever the view already selected.
+.sissp_window_view <- function(gobject, spat_unit,
+                               xlim = NULL, ylim = NULL, view = NULL) {
+    if (is.null(xlim) && is.null(ylim)) {
+        return(list(gobject = gobject, view = view))
+    }
+
+    # axes the caller left open keep the object's own extent, which is what
+    # starting from the carrier's extent used to accomplish
+    e <- terra::ext(GiottoClass::ext(gobject,
+        spat_unit = spat_unit, prefer = "polygon"))
+    if (!is.null(xlim)) e[c(1, 2)] <- xlim
+    if (!is.null(ylim)) e[c(3, 4)] <- ylim
+
+    # giottoViews() returns the names themselves, not a named list
+    taken <- GiottoClass::giottoViews(gobject)
+    nm <- ".roi"
+    i <- 1L
+    while (nm %in% taken) {
+        nm <- sprintf(".roi%d", i)
+        i <- i + 1L
+    }
+
+    if (!is.null(view)) {
+        GiottoClass::giottoView(gobject, nm) <-
+            GiottoClass::giottoView(gobject, view)
+    }
+    gobject <- GiottoClass::crop(gobject, e, geom = "poly", view = nm)
+    list(gobject = gobject, view = nm)
+}
+
 .sissp_polygon <- function(plot, gobject,
     polygon_feat_type = NULL,
     feat_type = NULL,
     remove_background_polygon = TRUE,
-    xlim = NULL,
-    ylim = NULL,
     polygon_fill = NULL,
     spat_loc_name = NULL,
     spat_enr_name = NULL,
@@ -405,15 +486,15 @@ spatInSituPlotPoints <- function(
         feat_type = feat_type
     )
 
+    # The window was folded into the view the caller named and resolved with
+    # it, so `gobject` already arrives cropped -- nothing to record here.
     polygon_combo <- combineCellData(
         gobject = gobject,
         spat_loc_name = spat_loc_name,
         feat_type = feat_type,
         include_poly_info = TRUE,
         poly_info = polygon_feat_type,
-        remove_background_polygon = remove_background_polygon,
-        xlim = xlim,
-        ylim = ylim
+        remove_background_polygon = remove_background_polygon
     )
 
     polygon_dt <- data.table::rbindlist(polygon_combo, fill = TRUE)
@@ -659,6 +740,7 @@ spatInSituPlotPoints <- function(
 #' @param axis_title title text size
 #' @param legend_text legend text size
 #' @param background_color background color
+#' @inheritParams gmulti_params
 #' @details TODO
 #' @family In Situ visualizations
 #' @returns ggplot
@@ -698,7 +780,22 @@ spatInSituPlotHex <- function(gobject,
     return_plot = NULL,
     save_plot = NULL,
     save_param = list(),
-    default_save_name = "spatInSituPlotHex") {
+    default_save_name = "spatInSituPlotHex",
+    view = NULL,
+    space = NULL,
+    samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatInSituPlotHex,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_info", "spatial_locs",
+            "feat_info", "feat_metadata", "images"),
+        feat_type = feat_type)
     # deprecate
     if (GiottoUtils::is_present(polygon_size)) {
         deprecate_warn(
@@ -927,6 +1024,7 @@ spatInSituPlotHex <- function(gobject,
 #' @param axis_title title text size
 #' @param legend_text legend text size
 #' @param background_color background color
+#' @inheritParams gmulti_params
 #' @details TODO
 #' @family In Situ visualizations
 #' @returns ggplot
@@ -966,7 +1064,22 @@ spatInSituPlotDensity <- function(gobject,
     return_plot = NULL,
     save_plot = NULL,
     save_param = list(),
-    default_save_name = "spatInSituPlotDensity") {
+    default_save_name = "spatInSituPlotDensity",
+    view = NULL,
+    space = NULL,
+    samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatInSituPlotDensity,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("spatial_info", "spatial_locs",
+            "feat_info", "feat_metadata", "images"),
+        feat_type = feat_type)
     # deprecate
     if (GiottoUtils::is_present(polygon_size)) {
         deprecate_warn(

@@ -106,7 +106,7 @@
         save_param = list(),
         default_save_name = "spatPlot2D_single") {
     # Check params
-    checkmate::assert_class(gobject, "giotto")
+    .gg_assert_giotto_single(gobject)
 
     point_shape <- match.arg(
         point_shape,
@@ -151,12 +151,16 @@
 
     ## extract spatial network
     if (show_network == TRUE) {
-        spatial_network <- getSpatialNetwork(
+        # Edges plus their endpoint coordinates. The network holds no
+        # geometry itself, so the positions are attached here from the
+        # locations -- and because that join is inner, a narrowed object
+        # drops the edges whose cells are gone with no work here.
+        spatial_network <- GiottoClass::annotateSpatialNetwork(
             gobject = gobject,
             spat_unit = spat_unit,
-            name = spatial_network_name,
-            output = "networkDT",
-            verbose = verbose
+            spatial_network_name = spatial_network_name,
+            spat_loc_name = spat_loc_name,
+            coordinates = TRUE
         )
     } else {
         spatial_network <- NULL
@@ -321,7 +325,7 @@
     ## plot point layer
     point_general_params <- list(
         ggobject = pl,
-        ext = ext(gobject, prefer = "spatlocs"),
+        ext = ext(gobject, spat_unit = spat_unit, prefer = "spatlocs"),
         instrs = instructions(gobject),
         sdimx = sdimx,
         sdimy = sdimy,
@@ -495,6 +499,7 @@
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparency of voronoi 'cells'
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
+#' @inheritParams gmulti_params
 #' @details coord_fix_ratio: set to NULL to use default ggplot parameters
 #' @returns ggplot
 #' @export
@@ -566,8 +571,25 @@ spatPlot2D <- function(
         save_plot = NULL,
         save_param = list(),
         theme_param = list(),
-        default_save_name = "spatPlot2D") {
-    checkmate::assert_class(gobject, "giotto")
+        default_save_name = "spatPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatPlot2D,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+
+    # Pre-narrow once for the slots this plot reads.
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "dimension_reduction",
+            "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
 
     # deprecation message
     if (!is.null(largeImage_name)) {
@@ -888,6 +910,7 @@ spatPlot <- function(...) {
 #' @param axis_text size of axis text
 #' @param axis_title size of axis title
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
+#' @inheritParams gmulti_params
 #' @returns ggplot
 #' @export
 spatDeconvPlot <- function(
@@ -917,7 +940,22 @@ spatDeconvPlot <- function(
         save_plot = NULL,
         save_param = list(),
         theme_param = list(),
-        default_save_name = "spatDeconvPlot") {
+        default_save_name = "spatDeconvPlot",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatDeconvPlot,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # check for installed packages
     package_check(pkg_name = "scatterpie", repository = "CRAN")
 
@@ -1120,7 +1158,10 @@ spatDeconvPlot <- function(
         save_plot = NULL,
         save_param = list(),
         default_save_name = "dimPlot2D_single") {
-    checkmate::assert_class(gobject, "giotto")
+    # giottoMulti pass-through: dim reductions live on the joint
+    # @dimension_reduction slot (built by runPCA/runUMAP on the
+    # assembled expression). All downstream getters return joint
+    # subobjects — ggplot sees one combined embedding.
 
     # Set feat_type and spat_unit
     spat_unit <- set_default_spat_unit(
@@ -1469,6 +1510,7 @@ spatDeconvPlot <- function(
 #' g <- GiottoData::loadGiottoMini("visium", verbose = FALSE)
 #' dimPlot2D(g)
 #' @export
+#' @inheritParams gmulti_params
 dimPlot2D <- function(
         gobject,
         spat_unit = NULL,
@@ -1523,9 +1565,17 @@ dimPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "dimPlot2D") {
-    # arg_list <- c(as.list(environment())) # get all args as list
-    checkmate::assert_class(gobject, "giotto")
+        default_save_name = "dimPlot2D",
+        view = NULL,
+        samples = NULL) {
+    # giottoMulti pass-through: gmulti carries a joint dim_reduction
+    # slot (PCA / UMAP / TSNE run on the assembled expression matrix);
+    # getDimReduction(mg, ...) returns that single joint embedding and
+    # downstream getters return joint subobjects. No per-sample loop.
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "dimension_reduction",
+            "spatial_enrichment", "expression"),
+        spat_unit = spat_unit, feat_type = feat_type)
 
     handle_errors({
         ## check group_by
@@ -1772,8 +1822,6 @@ plotUMAP_2D <- function(
         dim_reduction_name = NULL,
         default_save_name = "UMAP_2D",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "umap",
@@ -1804,8 +1852,6 @@ plotUMAP <- function(
         dim_reduction_name = NULL,
         default_save_name = "UMAP",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "umap",
@@ -1841,8 +1887,6 @@ plotTSNE_2D <- function(
         dim_reduction_name = NULL,
         default_save_name = "tSNE_2D",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "tsne",
@@ -1874,8 +1918,6 @@ plotTSNE <- function(
         dim_reduction_name = NULL,
         default_save_name = "tSNE",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "tsne",
@@ -1909,8 +1951,6 @@ plotPCA_2D <- function(
         dim_reduction_name = NULL,
         default_save_name = "PCA_2D",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "pca",
@@ -1944,8 +1984,6 @@ plotPCA <- function(
         dim_reduction_name = NULL,
         default_save_name = "PCA",
         ...) {
-    checkmate::assert_class(gobject, "giotto")
-
     dimPlot2D(
         gobject = gobject,
         dim_reduction_to_use = "pca",
@@ -2023,6 +2061,7 @@ plotPCA <- function(
 #' @param vor_border_color border color for voronoi plot
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparency of voronoi 'cells'
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial and dimension reduction visualizations
 #' @returns ggplot
@@ -2113,7 +2152,15 @@ spatDimPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatDimPlot2D") {
+        default_save_name = "spatDimPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "dimension_reduction",
+            "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # deprecation message
     if (!is.null(largeImage_name)) {
         deprecate_warn(
@@ -2369,6 +2416,7 @@ spatDimPlot <- function(gobject, ...) {
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparency of voronoi 'cells'
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial feature expression visualizations
 #' @returns ggplot
@@ -2431,7 +2479,14 @@ spatFeatPlot2D_single <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatFeatPlot2D_single") {
+        default_save_name = "spatFeatPlot2D_single",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # data.table variables
     cell_ID <- NULL
 
@@ -2535,11 +2590,16 @@ spatFeatPlot2D_single <- function(
 
     ## extract spatial network
     if (show_network) {
-        spatial_network <- getSpatialNetwork(
+        # Edges plus their endpoint coordinates. The network holds no
+        # geometry itself, so the positions are attached here from the
+        # locations -- and because that join is inner, a narrowed object
+        # drops the edges whose cells are gone with no work here.
+        spatial_network <- GiottoClass::annotateSpatialNetwork(
             gobject = gobject,
             spat_unit = spat_unit,
-            name = spatial_network_name,
-            output = "networkDT"
+            spatial_network_name = spatial_network_name,
+            spat_loc_name = spat_loc_name,
+            coordinates = TRUE
         )
     } else {
         spatial_network <- NULL
@@ -2726,7 +2786,8 @@ spatFeatPlot2D_single <- function(
                     points_aes$colour <- as.name(feat)
 
                     points_args$shape <- 19
-                    points_args$ext <- ext(gobject, prefer = "spatlocs")
+                    points_args$ext <- ext(gobject, spat_unit = spat_unit,
+                        prefer = "spatlocs")
                     scale_type <- "color"
                 }
             )
@@ -2765,8 +2826,8 @@ spatFeatPlot2D_single <- function(
                         x = sdimx,
                         y = sdimy,
                         group = -1L,
-                        fill = feat,
-                        alpha = feat
+                        fill = as.name(feat),
+                        alpha = as.name(feat)
                     ),
                     colour = vor_border_color,
                     max.radius = vor_max_radius,
@@ -2779,7 +2840,7 @@ spatFeatPlot2D_single <- function(
                         x = sdimx,
                         y = sdimy,
                         group = -1L,
-                        fill = feat
+                        fill = as.name(feat)
                     ),
                     colour = vor_border_color,
                     max.radius = vor_max_radius,
@@ -2950,6 +3011,7 @@ spatFeatPlot2D_single <- function(
 #' @param axis_text size of axis text
 #' @param axis_title size of axis title
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial feature expression visualizations
 #' @returns ggplot
@@ -3013,7 +3075,22 @@ spatFeatPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatFeatPlot2D") {
+        default_save_name = "spatFeatPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatFeatPlot2D,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # deprecation message
     if (!is.null(largeImage_name)) {
         deprecate_warn(
@@ -3335,8 +3412,8 @@ spatFeatPlot2D <- function(
                     aes_string2(
                         x = dim_names[1],
                         y = dim_names[2],
-                        fill = feat,
-                        alpha = feat
+                        fill = as.name(feat),
+                        alpha = as.name(feat)
                     ),
                     show.legend = show_legend,
                     shape = 21,
@@ -3350,7 +3427,7 @@ spatFeatPlot2D <- function(
                     aes_string2(
                         x = dim_names[1],
                         y = dim_names[2],
-                        fill = feat
+                        fill = as.name(feat)
                     ),
                     show.legend = show_legend,
                     shape = 21,
@@ -3382,8 +3459,8 @@ spatFeatPlot2D <- function(
                     aes_string2(
                         x = dim_names[1],
                         y = dim_names[2],
-                        color = feat,
-                        alpha = feat
+                        color = as.name(feat),
+                        alpha = as.name(feat)
                     ),
                     show.legend = show_legend,
                     shape = 19,
@@ -3395,7 +3472,7 @@ spatFeatPlot2D <- function(
                     aes_string2(
                         x = dim_names[1],
                         y = dim_names[2],
-                        color = feat
+                        color = as.name(feat)
                     ),
                     show.legend = show_legend,
                     shape = 19,
@@ -3456,6 +3533,7 @@ spatFeatPlot2D <- function(
 #' @param order order points according to feature expression
 #' @param scale_alpha_with_expression scale expression with ggplot alpha
 #' parameter
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family dimension reduction feature expression visualizations
 #' @returns ggplot
@@ -3517,7 +3595,13 @@ dimFeatPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "dimFeatPlot2D") {
+        default_save_name = "dimFeatPlot2D",
+        view = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "dimension_reduction",
+            "spatial_enrichment", "expression"),
+        spat_unit = spat_unit, feat_type = feat_type)
 
     handle_errors({
         # print, return and save parameters
@@ -3811,6 +3895,7 @@ dimFeatPlot2D <- function(
 #' @param vor_border_color border colorr for voronoi plot
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparancy of voronoi 'cells'
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial and dimension reduction feature expression visualizations
 #' @returns ggplot
@@ -3881,7 +3966,15 @@ spatDimFeatPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatDimFeatPlot2D") {
+        default_save_name = "spatDimFeatPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "dimension_reduction",
+            "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     plot_alignment <- match.arg(plot_alignment,
         choices = c("vertical", "horizontal")
     )
@@ -4051,6 +4144,7 @@ spatDimFeatPlot2D <- function(
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparency of voronoi 'cells'
 #' @param theme_param list of additional params passed to `ggplot2::theme()`
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial cell annotation visualizations
 #' @returns ggplot
@@ -4119,7 +4213,22 @@ spatCellPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatCellPlot2D") {
+        default_save_name = "spatCellPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    if (inherits(gobject, "giottoMulti")) {
+        return(.gg_multi_dispatch_spatial(
+            plot_fn = spatCellPlot2D,
+            named = mget(names(formals())),
+            gobject = gobject, view = view, space = space, samples = samples
+        ))
+    }
+    .gg_assert_giotto_single(gobject)
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # Set feat_type and spat_unit
     spat_unit <- set_default_spat_unit(
         gobject = gobject,
@@ -4275,6 +4384,7 @@ spatCellPlot <- function(...) {
 #' @inheritParams plot_spatenr_params
 #' @inheritParams plot_params
 #' @param cell_annotation_values numeric cell annotation columns
+#' @inheritParams gmulti_params
 #' @details Description of parameters. For 3D plots see \code{\link{dimPlot3D}}
 #' @family dimension reduction cell annotation visualizations
 #' @returns ggplot
@@ -4337,7 +4447,13 @@ dimCellPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "dimCellPlot2D") {
+        default_save_name = "dimCellPlot2D",
+        view = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view,
+        slots = c("cell_metadata", "dimension_reduction",
+            "spatial_enrichment", "expression"),
+        spat_unit = spat_unit, feat_type = feat_type)
     # Set feat_type and spat_unit
     spat_unit <- set_default_spat_unit(
         gobject = gobject,
@@ -4525,6 +4641,7 @@ dimCellPlot <- function(gobject, ...) {
 #' @param vor_border_color border colorr for voronoi plot
 #' @param vor_max_radius maximum radius for voronoi 'cells'
 #' @param vor_alpha transparancy of voronoi 'cells'
+#' @inheritParams gmulti_params
 #' @details Description of parameters.
 #' @family spatial and dimension reduction cell annotation visualizations
 #' @returns ggplot
@@ -4615,7 +4732,15 @@ spatDimCellPlot2D <- function(
         return_plot = NULL,
         save_plot = NULL,
         save_param = list(),
-        default_save_name = "spatDimCellPlot2D") {
+        default_save_name = "spatDimCellPlot2D",
+        view = NULL,
+        space = NULL,
+        samples = NULL) {
+    gobject <- .gg_resolve(gobject, view, space,
+        slots = c("cell_metadata", "spatial_locs",
+            "spatial_enrichment", "expression", "dimension_reduction",
+            "images"),
+        spat_unit = spat_unit, feat_type = feat_type)
     plot_alignment <- match.arg(plot_alignment,
         choices = c("vertical", "horizontal")
     )

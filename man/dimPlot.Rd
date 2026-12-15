@@ -60,7 +60,9 @@ dimPlot2D(
   return_plot = NULL,
   save_plot = NULL,
   save_param = list(),
-  default_save_name = "dimPlot2D"
+  default_save_name = "dimPlot2D",
+  view = NULL,
+  samples = NULL
 )
 
 dimPlot(...)
@@ -220,6 +222,18 @@ see \code{\link{showSaveParameters}}}
 \item{default_save_name}{default save name for saving, don't change,
 change save_name in save_param}
 
+\item{view}{character. Name of a \link[GiottoClass:giottoView-class]{GiottoClass::giottoView} slotted on
+\code{gobject}. When supplied, the object is narrowed through
+\code{\link[GiottoClass:resolveRecipe]{GiottoClass::resolveRecipe()}} once before any data is fetched, so every slot
+read in the plot shares one resolver pass. A recipe object is not accepted —
+it has no name, so nothing downstream could say which view a figure came
+from.}
+
+\item{samples}{character. On a \code{giottoMulti}, which children to draw one
+panel each for. \code{NULL} (default) means all of them, or a \code{combinedSpace}'s
+members when \code{space} names one; \code{":all:"} is the explicit form of the
+default. Ignored for a plain \code{giotto}.}
+
 \item{\dots}{dimPlot(...) passes to dimPlot2D()}
 
 \item{dim3_to_use}{numeric. dimension to use on z-axis}
@@ -241,15 +255,15 @@ g <- GiottoData::loadGiottoMini("visium", verbose = FALSE)
 dimPlot(g)
 }
 \seealso{
-Other reduced dimension visualizations: 
-\code{\link{plotPCA}()},
-\code{\link{plotPCA_2D}()},
-\code{\link{plotPCA_3D}()},
-\code{\link{plotTSNE}()},
-\code{\link{plotTSNE_2D}()},
-\code{\link{plotTSNE_3D}()},
-\code{\link{plotUMAP}()},
-\code{\link{plotUMAP_2D}()},
-\code{\link{plotUMAP_3D}()}
+Other reduced dimension visualizations:
+\code{\link[=plotPCA]{plotPCA()}},
+\code{\link[=plotPCA_2D]{plotPCA_2D()}},
+\code{\link[=plotPCA_3D]{plotPCA_3D()}},
+\code{\link[=plotTSNE]{plotTSNE()}},
+\code{\link[=plotTSNE_2D]{plotTSNE_2D()}},
+\code{\link[=plotTSNE_3D]{plotTSNE_3D()}},
+\code{\link[=plotUMAP]{plotUMAP()}},
+\code{\link[=plotUMAP_2D]{plotUMAP_2D()}},
+\code{\link[=plotUMAP_3D]{plotUMAP_3D()}}
 }
 \concept{reduced dimension visualizations}

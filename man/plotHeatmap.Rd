@@ -32,7 +32,8 @@ plotHeatmap(
   return_plot = NULL,
   save_plot = NULL,
   save_param = list(),
-  default_save_name = "plotHeatmap"
+  default_save_name = "plotHeatmap",
+  view = NULL
 )
 }
 \arguments{
@@ -103,6 +104,13 @@ see \code{\link{showSaveParameters}}}
 
 \item{default_save_name}{default save name for saving, don't change,
 change save_name in save_param}
+
+\item{view}{character. Name of a \link[GiottoClass:giottoView-class]{GiottoClass::giottoView} slotted on
+\code{gobject}. When supplied, the object is narrowed through
+\code{\link[GiottoClass:resolveRecipe]{GiottoClass::resolveRecipe()}} once before any data is fetched, so every slot
+read in the plot shares one resolver pass. A recipe object is not accepted —
+it has no name, so nothing downstream could say which view a figure came
+from.}
 }
 \value{
 ggplot

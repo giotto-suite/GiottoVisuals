@@ -10,6 +10,8 @@ ridgePlot(
   ...,
   group_by = NULL,
   group_by_subset = NULL,
+  group_as = c("auto", "panel", "ridge"),
+  group_order = c("data", "mean", "median"),
   spat_unit = NULL,
   feat_type = NULL,
   stat = "density_ridges",
@@ -31,7 +33,8 @@ ridgePlot(
   save_plot = NULL,
   save_param = list(),
   default_save_name = "ridgePlot",
-  verbose = NULL
+  verbose = NULL,
+  view = NULL
 )
 }
 \arguments{
@@ -45,6 +48,15 @@ ridgePlot(
 annotation column}
 
 \item{group_by_subset}{character. subset the group_by factor column}
+
+\item{group_as}{character. How \code{group_by} groups are drawn: \code{"panel"},
+one plot per group with the features as ridges; \code{"ridge"}, one plot with
+a ridge per group on a shared axis (one feature only); \code{"auto"} (default),
+\code{"ridge"} for one feature and \code{"panel"} for several.}
+
+\item{group_order}{character. Order of the groups: \code{"data"} (default, as
+they appear), or by the \code{"mean"} or \code{"median"} of the feature in each
+group (ascending).}
 
 \item{spat_unit}{spatial unit (e.g. "cell")}
 
@@ -60,7 +72,7 @@ to 1.}
 
 \item{scale_axis}{character (default = \code{"log2"}.
 An x axis scaling to use. This value is passed to
-\code{\link[ggplot2:scale_continuous]{ggplot2::scale_x_continuous()}}. Set \code{"identity"} to remove scaling.}
+\code{\link[ggplot2:scale_x_continuous]{ggplot2::scale_x_continuous()}}. Set \code{"identity"} to remove scaling.}
 
 \item{axis_offset}{numeric. Value to add to values. When this value is not
 provided and \code{axis_scale} is one of \code{"log"}, \code{"log2"}, or \code{"log10"}, a
@@ -98,6 +110,13 @@ see \code{\link{showSaveParameters}}}
 change save_name in save_param}
 
 \item{verbose}{be verbose}
+
+\item{view}{character. Name of a \link[GiottoClass:giottoView-class]{GiottoClass::giottoView} slotted on
+\code{gobject}. When supplied, the object is narrowed through
+\code{\link[GiottoClass:resolveRecipe]{GiottoClass::resolveRecipe()}} once before any data is fetched, so every slot
+read in the plot shares one resolver pass. A recipe object is not accepted —
+it has no name, so nothing downstream could say which view a figure came
+from.}
 }
 \value{
 ggplot
@@ -128,5 +147,13 @@ ridgePlot(g,
     scale_axis = "identity",
     group_by = "leiden_clus",
     group_by_subset = c(1:4)
+)
+
+# one feature across groups: a ridge per cluster, ordered by mean
+ridgePlot(g,
+    feats = "nr_feats",
+    scale_axis = "identity",
+    group_by = "leiden_clus",
+    group_order = "mean"
 )
 }
