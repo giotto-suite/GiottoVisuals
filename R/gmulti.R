@@ -164,7 +164,8 @@ NULL
 
     plots <- lapply(samples, function(s) {
         a <- named
-        a$gobject <- .gg_build_panel_child(gobject, s)
+        a$gobject <- .gg_build_panel_child(gobject, s,
+            spat_unit = named$spat_unit, feat_type = named$feat_type)
         a$view <- NULL    # already applied
         a$space <- NULL   # already applied, per child, above
         a$samples <- NULL # consumed by dispatcher
@@ -325,7 +326,8 @@ NULL
 # returns the child unchanged.
 #' @keywords internal
 #' @noRd
-.gg_build_panel_child <- function(gobject, sample) {
+.gg_build_panel_child <- function(gobject, sample, spat_unit = NULL,
+        feat_type = NULL) {
     child <- gobject@objects[[sample]]
     if (is.null(child)) {
         stop(sprintf("[gmulti dispatch] no child named '%s'", sample),
@@ -334,28 +336,48 @@ NULL
 
     cell_ID <- NULL  # data.table NSE
 
-    # Joint cmeta projection. Sliced to this sample only; cell_ID prefix
-    # stripped so it lines up with child-local cell IDs.
+    # The plot's spat_unit / feat_type are the multi's names; the child may
+    # call them something else, or not carry them.
+    su <- spat_unit %null% GiottoClass::set_default_spat_unit(gobject)
+    ft <- feat_type %null%
+        GiottoClass::set_default_feat_type(gobject, spat_unit = su)
+    child_name <- function(axis, handle) {
+        map <- GiottoClass::gmultiMapping(gobject, axis)[[handle]]
+        if (is.null(map)) handle else unname(map[sample])
+    }
+    child_su <- child_name("spat_unit", su)
+    child_ft <- child_name("feat_type", ft)
+    if (is.na(child_su) || is.na(child_ft)) return(child)
+
+    # Joint cmeta projection, sliced to this sample only.
     joint_cm <- tryCatch(
-        GiottoClass::getCellMetadata(gobject,
-            samples = sample, output = "data.table"),
+        GiottoClass::getCellMetadata(gobject, spat_unit = su,
+            feat_type = ft, samples = sample, output = "data.table"),
         error = function(e) NULL)
     if (is.null(joint_cm) || nrow(joint_cm) == 0L) return(child)
 
     child_cm <- tryCatch(
-        GiottoClass::getCellMetadata(child, output = "data.table"),
+        GiottoClass::getCellMetadata(child, spat_unit = child_su,
+            feat_type = child_ft, output = "data.table"),
         error = function(e) NULL)
     if (is.null(child_cm)) return(child)
 
     joint_only <- setdiff(names(joint_cm), c(names(child_cm), "list_ID"))
     if (length(joint_only) == 0L) return(child)
 
-    joint_cm <- data.table::copy(joint_cm)
-    prefix <- paste0(sample, "::")
-    joint_cm[, cell_ID := sub(paste0("^", prefix), "", cell_ID)]
+    # The multi's `sample::id` and the child's own ID of each of this
+    # sample's cells, in step, so the joint rows line up with the child's.
+    glob <- GiottoClass::spatIDs(gobject, spat_unit = su, samples = sample)
+    loc <- GiottoClass::spatIDs(gobject, spat_unit = su, samples = sample,
+        local = TRUE)
+    pos <- data.table::chmatch(joint_cm$cell_ID, glob)
+    new_cm <- joint_cm[!is.na(pos), c("cell_ID", joint_only), with = FALSE]
+    new_cm[, cell_ID := loc[pos[!is.na(pos)]]]
 
     GiottoClass::addCellMetadata(child,
-        new_metadata = joint_cm[, c("cell_ID", joint_only), with = FALSE],
+        spat_unit = child_su,
+        feat_type = child_ft,
+        new_metadata = new_cm,
         by_column = TRUE,
         column_cell_ID = "cell_ID")
 }

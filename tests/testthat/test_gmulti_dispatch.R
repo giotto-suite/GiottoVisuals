@@ -77,6 +77,27 @@ test_that(".gg_build_panel_child projects joint-only cmeta columns", {
     expect_identical(nrow(panel_cm), 5L)
 })
 
+test_that(".gg_build_panel_child lines joint rows up with any sample name", {
+    # regex characters in a sample name are names, not patterns
+    mg <- GiottoClass::createGiottoMulti(list(`a+b` = .mk_minimal(5, 4),
+        `(c)` = .mk_minimal(3, 4)))
+    joint_cm <- GiottoClass::getCellMetadata(mg, output = "data.table")
+    joint_cm[, leiden_clus := paste0("cl", seq_len(.N))]
+    mg <- GiottoClass::setCellMetadata(mg,
+        x = GiottoClass::createCellMetaObj(joint_cm))
+
+    for (s in c("a+b", "(c)")) {
+        panel_cm <- GiottoClass::getCellMetadata(
+            GiottoVisuals:::.gg_build_panel_child(mg, s),
+            output = "data.table")
+        want <- joint_cm[startsWith(cell_ID, paste0(s, "::"))]
+        expect_identical(panel_cm$leiden_clus,
+            want$leiden_clus[match(paste0(s, "::", panel_cm$cell_ID),
+                want$cell_ID)])
+        expect_false(anyNA(panel_cm$leiden_clus))
+    }
+})
+
 test_that(".gg_build_panel_child is a no-op when no joint-only columns exist", {
     mg <- .mk_mg()
     # No joint cmeta extras — panel cmeta = child's cmeta.
