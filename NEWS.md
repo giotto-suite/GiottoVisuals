@@ -37,6 +37,7 @@
   label shows its cluster ID instead of "NA".
 
 ## bug fixes
+- Spatial plots of a `giottoMulti` bring each sample's joint metadata columns (such as a multi-level clustering) into its panel for the plot's own `spat_unit` / `feat_type`, under the sample's names for them. They used to come from the default spatial unit only, and came out all `NA` for a sample whose name contains regex characters (`a+b`). A `spat_unit` or `feat_type` the multi does not declare is an error naming the declared ones, instead of being looked up in each sample under the multi's name.
 - Spatial plots of a `giottoMulti` draw each sample as the multi reads it: the multi's subset and `view =` apply to every panel, including views that filter on joint-only metadata. A sample left with no cells is skipped with a message, or refused when named in `samples =`. Requires GiottoClass 0.8.3.
 - `dimFeatPlot2D()`, `spatDimFeatPlot2D()` and `spatFeatPlot2D(point_shape = "no_border")` work with feature names that are not valid R names (e.g. `Nkx2-2`, `2010300C02Rik`); they were parsed as code.
 - `plotMetaDataHeatmap()` with two metadata columns works with its default `show_plot`, `save_plot` and `return_plot` (`NULL`); it failed with "argument is of length zero".
