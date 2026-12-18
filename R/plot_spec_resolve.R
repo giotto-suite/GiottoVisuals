@@ -3,6 +3,12 @@
 # Everything an engine needs is decided here, once, before an engine is
 # chosen: values fetched, field types settled, scale domains and colours
 # fixed. Engines only translate, so ggplot and Vega-Lite output agree.
+#
+# The data is whatever spatValues() returns for the object: a data.table in
+# memory, a lazy query (giotto.plot_carrier, duckdb by default) on a backed
+# object. Resolving reads only what it decides from -- a zero-row schema,
+# distinct values, min and max -- through dplyr verbs that run the same on
+# either, so the rows themselves are read by the engine's adapter.
 
 # Numeric cell metadata with at most this many distinct integer values is
 # read as categories on channels that group or colour, since cluster labels
@@ -32,7 +38,11 @@
 #' lookup. See [GiottoClass::spatValues()].
 #' @param verbose be verbose
 #' @returns a `resolvedSpec`: the prepared tables (`data`), the layers with
-#' their channels pointing at table columns, and the plot-level scales.
+#' their channels pointing at table columns, and the plot-level scales. On a
+#' disk-backed object the tables are lazy queries, as
+#' `getOption("giotto.plot_carrier", "duckdb")` names (see
+#' [GiottoClass::spatValues()]'s `output`); scales are computed from them
+#' without reading their rows.
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec() +
@@ -61,6 +71,8 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
         .spec_fetch(gobject, ds, view = view, space = space,
             verbose = verbose)
     })
+    # each table's columns and storage types, from zero rows
+    protos <- lapply(data, .spec_proto)
 
     # 3. supplied vectors become columns of their layer's dataset
     for (v in idx$vectors) {
@@ -72,8 +84,8 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
         .spec_meta_cols(gobject, ds)
     })
     layers <- lapply(seq_along(spec$layers), function(i) {
-        .spec_resolve_layer(spec$layers[[i]], i, idx, data, meta_cols,
-            verbose)
+        .spec_resolve_layer(spec$layers[[i]], i, idx, data, protos,
+            meta_cols, verbose)
     })
     facet <- NULL
     if (!is.null(spec$facet)) {
@@ -86,7 +98,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     }
 
     # 5. plot-level scales, shared by every layer that maps the channel
-    scales <- .spec_resolve_scales(layers, data, spec)
+    scales <- .spec_resolve_scales(layers, data, protos, spec)
 
     structure(
         list(
@@ -137,6 +149,10 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
         key <- f$key
         key$spat_unit <- sc[1]
         key$feat_type <- sc[2]
+        # a polygon layer's outlines default to its unit's polygons
+        if (identical(f$feats, "geom") && is.null(key$poly_info)) {
+            key$poly_info <- sc[1]
+        }
         key <- key[order(names(key))]
         sig <- paste(f$feats, paste(names(key), unlist(key), collapse = ";"))
         ds <- datasets[[dn]]
@@ -234,31 +250,51 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
 
 .spec_fetch <- function(gobject, ds, view, space, verbose) {
     keys <- lapply(ds$keys, function(k) do.call(svkey, k))
-    dt <- spatValues(gobject,
+    x <- spatValues(gobject,
         svkey = keys, spat_unit = ds$spat_unit, feat_type = ds$feat_type,
-        view = view, space = space, verbose = verbose
+        view = view, space = space, verbose = verbose,
+        output = getOption("giotto.plot_carrier", "duckdb")
     )
-    if (ncol(dt) != length(keys) + 1L) {
+    got <- colnames(x)
+    if (length(got) != length(keys) + 1L) {
         stop(sprintf(paste(
             "[resolveSpec] expected %d value columns from spatValues() for",
             "[%s][%s], got %d."
-        ), length(keys), ds$spat_unit, ds$feat_type, ncol(dt) - 1L),
+        ), length(keys), ds$spat_unit, ds$feat_type, length(got) - 1L),
         call. = FALSE)
     }
-    data.table::setnames(dt, c("cell_ID", names(ds$keys)))
-    dt
+    # the spec names its columns; spatValues() names them its own way
+    dplyr::rename(x, !!!rlang::set_names(got, c("cell_ID", names(ds$keys))))
 }
 
-.spec_add_vector <- function(dt, v) {
-    hit <- match(dt$cell_ID, names(v$values))
-    if (all(is.na(hit))) {
+# A supplied vector, matched to the table by cell ID.
+.spec_add_vector <- function(x, v) {
+    vals <- data.table::data.table(cell_ID = names(v$values),
+        value = unname(v$values))
+    data.table::setnames(vals, "value", v$column)
+    n_hit <- dplyr::pull(dplyr::count(
+        dplyr::semi_join(x, vals, by = "cell_ID", copy = TRUE)), "n")
+    if (n_hit == 0L) {
         stop(paste(
             "[resolveSpec] a supplied vector shares no names with the",
             "plotted cell IDs."
         ), call. = FALSE)
     }
-    dt[[v$column]] <- unname(v$values)[hit]
-    dt
+    dplyr::left_join(x, vals, by = "cell_ID", copy = TRUE)
+}
+
+# The table's columns with their storage types, read from zero rows.
+.spec_proto <- function(x) {
+    as.data.frame(dplyr::collect(utils::head(x, 0L)))
+}
+
+# Up to `n` distinct values of a column, for deciding, not for drawing.
+.spec_distinct <- function(x, column, filter = NULL, n = Inf) {
+    q <- dplyr::distinct(dplyr::select(.spec_filter_tbl(x, filter),
+        dplyr::all_of(column)))
+    if (is.finite(n)) q <- utils::head(q, n)
+    v <- dplyr::pull(dplyr::collect(q), column)
+    if (is.factor(v)) as.character(v) else v
 }
 
 
@@ -270,7 +306,8 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     out <- list()
     for (l in spec$layers) {
         if (!is.null(l$background)) {
-            pos <- l$encoding[intersect(c("x", "y"), names(l$encoding))]
+            pos <- l$encoding[intersect(c("x", "y", "geom"),
+                names(l$encoding))]
             consts <- lapply(l$background, function(v) {
                 list(kind = "value", value = v)
             })
@@ -345,16 +382,19 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     names(ds$keys)[is_meta]
 }
 
-.spec_infer_type <- function(x, channel, mark, title, from_meta,
+# `proto` is the column with no rows (its storage type); `levels()` reads its
+# distinct values only when the integer-category rule needs them.
+.spec_infer_type <- function(proto, levels, channel, mark, title, from_meta,
     verbose = NULL) {
-    if (is.ordered(x)) return("ordinal")
-    if (!is.numeric(x)) return("nominal")
+    if (is.ordered(proto)) return("ordinal")
+    if (!is.numeric(proto)) return("nominal")
     categorical_x <- channel == "x" && mark %in% c("bar", "boxplot", "violin")
     if (!from_meta ||
         !(channel %in% .spec_group_channels || categorical_x)) {
         return("quantitative")
     }
-    u <- unique(x[!is.na(x)])
+    u <- levels(.spec_max_int_levels + 1L)
+    u <- u[!is.na(u)]
     if (length(u) <= .spec_max_int_levels && all(u == round(u))) {
         vmsg(.v = verbose, sprintf(paste(
             "[resolveSpec] '%s' (%s): %d integer values, read as categories.",
@@ -365,7 +405,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     "quantitative"
 }
 
-.spec_resolve_layer <- function(l, i, idx, data, meta_cols,
+.spec_resolve_layer <- function(l, i, idx, data, protos, meta_cols,
     verbose = NULL) {
     ds <- idx$layer_ds[[i]]
     enc <- lapply(names(l$encoding), function(ch) {
@@ -374,15 +414,23 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
             return(list(kind = "value", value = e$value))
         }
         u <- idx$uses[[.spec_use_id(ch, i)]]
-        x <- data[[u$dataset]][[u$column]]
+        if (ch == "geom") {
+            return(list(kind = "field", column = u$column,
+                type = "geometry", title = u$title, scale = NULL))
+        }
         # supplied colours are drawn as given
         if (e$kind == "vector" && ch %in% .spec_color_channels &&
-            is.character(x) && all(.is_color_code(x[!is.na(x)]))) {
+            is.character(e$values) &&
+            all(.is_color_code(e$values[!is.na(e$values)]))) {
             return(list(kind = "field", column = u$column,
                 type = "identity", title = u$title, scale = NULL))
         }
         type <- u$field$type %null%
-            .spec_infer_type(x, ch, l$mark, u$title,
+            .spec_infer_type(protos[[u$dataset]][[u$column]],
+                levels = function(n) {
+                    .spec_distinct(data[[u$dataset]], u$column, n = n)
+                },
+                ch, l$mark, u$title,
                 from_meta = u$column %in% meta_cols[[u$dataset]],
                 verbose = verbose
             )
@@ -414,7 +462,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
 # One scale per channel across all layers, as both ggplot and Vega-Lite
 # share them by default. Colours are fixed here so every engine draws the
 # same ones.
-.spec_resolve_scales <- function(layers, data, spec) {
+.spec_resolve_scales <- function(layers, data, protos, spec) {
     out <- list()
     for (ch in .spec_channels) {
         uses <- list()
@@ -438,31 +486,29 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
             out[[ch]] <- list(type = "identity", title = uses[[1L]]$title)
             next
         }
+        # an outline is drawn, not scaled
+        if (types == "geometry") next
         sc <- Find(Negate(is.null), lapply(uses, `[[`, "scale")) %null%
             specScale()
         # The domain (legend, gradient range) covers the rows drawn. Category
         # colours are assigned over every level first, so a level keeps its
-        # colour when a filter changes.
-        values_of <- function(drawn) {
-            unlist(lapply(uses, function(u) {
-                dt <- data[[u$data]]
-                x <- dt[[u$column]]
-                if (drawn) x <- x[.spec_filter_rows(dt, u$filter)]
-                if (is.factor(x)) as.character(x) else x
-            }), use.names = FALSE)
-        }
-        vals <- values_of(drawn = TRUE)
+        # colour when a filter changes. Both are read as aggregates.
         all_levs <- NULL
         if (types == "quantitative") {
-            domain <- sc$domain %null% range(vals[is.finite(vals)])
+            domain <- sc$domain %null% .spec_range(uses, data)
         } else {
-            first <- data[[uses[[1L]]$data]][[uses[[1L]]$column]]
+            first <- protos[[uses[[1L]]$data]][[uses[[1L]]$column]]
             all_levs <- if (is.factor(first)) {
                 levels(first)
             } else {
-                sort(unique(values_of(drawn = FALSE)))
+                sort(unique(unlist(lapply(uses, function(u) {
+                    .spec_distinct(data[[u$data]], u$column)
+                }))))
             }
-            domain <- sc$domain %null% all_levs[all_levs %in% vals]
+            drawn <- unique(unlist(lapply(uses, function(u) {
+                .spec_distinct(data[[u$data]], u$column, filter = u$filter)
+            })))
+            domain <- sc$domain %null% all_levs[all_levs %in% drawn]
         }
         shapes <- NULL
         if (ch == "shape") {
@@ -494,6 +540,17 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     out
 }
 
+# min and max over the rows each use draws
+.spec_range <- function(uses, data) {
+    r <- vapply(uses, function(u) {
+        col <- rlang::sym(u$column)
+        q <- dplyr::summarise(.spec_filter_tbl(data[[u$data]], u$filter),
+            lo = min(!!col, na.rm = TRUE), hi = max(!!col, na.rm = TRUE))
+        unlist(dplyr::collect(q)[1L, c("lo", "hi")])
+    }, numeric(2L))
+    c(min(r[1L, ], na.rm = TRUE), max(r[2L, ], na.rm = TRUE))
+}
+
 .spec_scale_colors <- function(type, domain, sc) {
     if (type == "quantitative") {
         pal <- sc$palette %null% if (is.null(sc$midpoint)) {
@@ -521,8 +578,10 @@ print.resolvedSpec <- function(x, ...) {
     cat("  data:\n")
     for (dn in names(x$data)) {
         d <- x$data[[dn]]
-        cat(sprintf("    %s: %d rows x [%s]\n", dn, nrow(d),
-            paste(setdiff(names(d), "cell_ID"), collapse = ", ")))
+        # a lazy query is not counted just to print it
+        rows <- if (is.data.frame(d)) sprintf("%d rows", nrow(d)) else "lazy"
+        cat(sprintf("    %s: %s x [%s]\n", dn, rows,
+            paste(setdiff(colnames(d), "cell_ID"), collapse = ", ")))
     }
     cat("  scales:\n")
     for (ch in names(x$scales)) {

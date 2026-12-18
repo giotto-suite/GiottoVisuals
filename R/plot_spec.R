@@ -5,11 +5,15 @@
 # and no data, so it can be built once and resolved against any object, view
 # or space. See design.Rmd, "Plot spec".
 
-.spec_marks <- c("point", "text", "bar", "boxplot", "violin", "line")
+.spec_marks <- c(
+    "point", "text", "bar", "boxplot", "violin", "line", "polygon"
+)
 .spec_channels <- c(
     "x", "y", "color", "fill", "stroke", "strokeWidth", "size", "opacity",
-    "shape", "text"
+    "shape", "text", "geom"
 )
+# marks drawn as filled shapes with a border
+.spec_filled_marks <- c("point", "polygon")
 .spec_color_channels <- c("color", "fill", "stroke")
 # point shapes that take a fill and a border (ggplot 21-25)
 .spec_shapes <- c(
@@ -57,9 +61,9 @@
 #' @returns a `plotSpec`
 #' @section Channels:
 #' Channels are `x`, `y`, `color`, `fill`, `stroke`, `strokeWidth`, `size`,
-#' `opacity`, `shape` and `text`. As in [ggplot2::aes()], a bare name is
-#' data: `x = sdimx` looks up `sdimx` in the object and never reads a
-#' variable of that name. Inject a variable's value with `!!`
+#' `opacity`, `shape`, `text` and `geom` (polygons). As in [ggplot2::aes()],
+#' a bare name is data: `x = sdimx` looks up `sdimx` in the object and never
+#' reads a variable of that name. Inject a variable's value with `!!`
 #' (`color = !!my_colors`). Other inputs are evaluated, and each channel
 #' takes one of:
 #' * a bare name, or a single string: a name looked up in the object, as with
@@ -76,13 +80,17 @@
 #'   holding one is no longer serializable. Unnamed vectors are refused:
 #'   rows are matched by ID because a view or filter changes their order.
 #'
-#' Points are always drawn as filled shapes with a border: `color` (or
+#' Points and polygons are drawn as filled shapes with a border: `color` (or
 #' `fill`) is the fill, `stroke` the border colour (default black) and
 #' `strokeWidth` its width (default 0). A borderless filled shape can be
 #' drawn smaller than R's plain dot. `stroke` and `strokeWidth` apply to
-#' points only. A constant `shape` is one of `"circle"`, `"square"`,
-#' `"diamond"`, `"triangle-up"`, `"triangle-down"`; a mapped one takes at
-#' most those five levels.
+#' points and polygons only. A constant `shape` is one of `"circle"`,
+#' `"square"`, `"diamond"`, `"triangle-up"`, `"triangle-down"`; a mapped one
+#' takes at most those five levels.
+#'
+#' A polygon's outline is its `geom` channel, which defaults to the polygons
+#' named after the layer's spatial unit (`specField("geom")`). Name others
+#' with `geom = specField("geom", poly_info = "nucleus")`.
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #'
@@ -91,7 +99,7 @@
 #'         size = 1)
 #' s
 #'
-#' renderSpec(g, s)
+#' renderSpec(s, g)
 #' @export
 plotSpec <- function(...,
     facet = NULL,
@@ -117,14 +125,15 @@ plotSpec <- function(...,
 
 #' @describeIn plotSpec One layer: a mark and its encoding channels.
 #' @param mark one of `"point"`, `"text"`, `"bar"`, `"boxplot"`,
-#' `"violin"` or `"line"`.
+#' `"violin"`, `"line"` or `"polygon"`.
 #' @param filter optional. Selects the rows this layer draws. A field
 #' predicate is a list with `field` plus one of `equal`, `oneOf`, `range`,
 #' `lt`, `lte`, `gt`, `gte`, following Vega-Lite; `field` takes the same
 #' inputs as a channel, except bare names: `list()` evaluates them, so
 #' write `field = "leiden_clus"`. Pass a list of predicates to require all of
 #' them.
-#' @param background optional, point layers with a `filter` only. Also draw
+#' @param background optional, point and polygon layers with a `filter`
+#' only. Also draw
 #' the rows the filter drops, underneath and without a legend. `TRUE` uses
 #' light grey, size 1, opacity 0.1 (as [spatPlot2D()]'s `other_*`
 #' defaults); a named list of constants (`color`, `size`, `opacity`,
@@ -149,17 +158,26 @@ specLayer <- function(mark, ..., filter = NULL, background = NULL,
         ), call. = FALSE)
     }
     enc <- Filter(Negate(is.null), enc)
-    if (mark != "point" && any(c("stroke", "strokeWidth") %in% names(enc))) {
-        stop("[specLayer] `stroke` and `strokeWidth` apply to point marks.",
-            call. = FALSE)
+    if (!mark %in% .spec_filled_marks &&
+        any(c("stroke", "strokeWidth") %in% names(enc))) {
+        stop(paste("[specLayer] `stroke` and `strokeWidth` apply to point",
+            "and polygon marks."), call. = FALSE)
     }
-    if (mark == "point" && all(c("color", "fill") %in% names(enc))) {
-        stop(paste(
-            "[specLayer] a point is filled by `color` or `fill`; give one.",
+    if (mark %in% .spec_filled_marks &&
+        all(c("color", "fill") %in% names(enc))) {
+        stop(sprintf(paste(
+            "[specLayer] a %s is filled by `color` or `fill`; give one.",
             "Use `stroke` for the border."
-        ), call. = FALSE)
+        ), mark), call. = FALSE)
+    }
+    if (mark != "polygon" && "geom" %in% names(enc)) {
+        stop("[specLayer] `geom` applies to polygon marks.", call. = FALSE)
     }
     enc <- Map(.spec_channel, enc, names(enc))
+    if (mark == "polygon" && is.null(enc$geom)) {
+        # the layer's own polygons, named at resolve
+        enc$geom <- list(kind = "field", field = specField("geom"))
+    }
     if (!is.null(enc$shape) && enc$shape$kind == "value") {
         enc$shape$value <- .spec_shape_name(enc$shape$value)
     }
@@ -421,8 +439,8 @@ specFacet <- function(by, ncol = NULL) {
 }
 
 .spec_background <- function(bg, mark, filter) {
-    if (mark != "point") {
-        stop("[specLayer] `background` applies to point layers.",
+    if (!mark %in% .spec_filled_marks) {
+        stop("[specLayer] `background` applies to point and polygon layers.",
             call. = FALSE)
     }
     if (is.null(filter)) {

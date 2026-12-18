@@ -77,13 +77,15 @@ test_that("bad channels are rejected where they are written", {
     expect_error(plotSpec(facet = specFacet("a")) + specFacet("b"),
         "already has a facet")
     expect_error(specLayer("text", x = "a", stroke = "red"),
-        "apply to point marks")
+        "apply to point and polygon marks")
+    expect_error(specLayer("point", x = "a", geom = "geom"),
+        "applies to polygon marks")
     expect_error(specLayer("point", color = "a", fill = "b"), "give one")
     expect_error(specLayer("point", shape = 16), "take both a fill")
     expect_error(specLayer("point", x = "a", background = TRUE),
         "give the layer a filter")
     expect_error(specLayer("text", x = "a", background = TRUE,
-        filter = list(field = "b", equal = 1)), "point layers")
+        filter = list(field = "b", equal = 1)), "point and polygon layers")
 })
 
 test_that("a spec holds no data and serializes as plain lists", {
@@ -428,4 +430,85 @@ test_that("fastplotR refuses what it cannot draw", {
     expect_error(fp(.spatial(strokeWidth = 1)), "no point borders")
     expect_error(fp(.spatial(shape = "triangle-down")), "draws the shapes")
     expect_error(fp(.spatial() + specFacet("leiden_clus")), "does not facet")
+})
+
+
+# polygons ####
+
+.vizgen <- function() {
+    suppressMessages(GiottoData::loadGiottoMini("vizgen", verbose = FALSE))
+}
+
+test_that("a polygon layer draws its unit's outlines with ggplot", {
+    skip_if_no_mini()
+    skip_if_not_installed("wk")
+    g <- .vizgen()
+    s <- plotSpec(coord = "fixed") +
+        specLayer("polygon", color = "leiden_clus")
+    r <- .resolve(g, s, spat_unit = "aggregate")
+    expect_identical(r$layers[[1]]$encoding$geom$type, "geometry")
+    p <- renderSpec(r)
+    expect_s3_class(p$layers[[1]]$geom, "GeomPolygon")
+    b <- ggplot2::ggplot_build(p)$data[[1]]
+    # one group per polygon part (some cells are multipolygons)
+    gm <- terra::geom(getPolygonInfo(g, "aggregate"))
+    expect_identical(length(unique(b$group)),
+        nrow(unique(gm[, c("geom", "part")])))
+    expect_setequal(unique(b$fill), unname(r$scales$color$colors))
+    # no border unless asked for
+    expect_true(all(is.na(b$colour)))
+})
+
+test_that("a polygon layer takes a filter and a background", {
+    skip_if_no_mini()
+    skip_if_not_installed("wk")
+    g <- .vizgen()
+    s <- plotSpec() + specLayer("polygon", color = "leiden_clus",
+        filter = list(field = "leiden_clus", oneOf = 1:2), background = TRUE)
+    p <- renderSpec(.resolve(g, s, spat_unit = "aggregate"))
+    b <- ggplot2::ggplot_build(p)$data
+    expect_length(b, 2L)
+    expect_identical(unique(b[[1]]$fill), "lightgrey")
+    expect_length(unique(b[[2]]$fill), 2L)
+})
+
+test_that("Vega-Lite draws polygons as geoshape over WKB", {
+    skip_if_no_mini()
+    skip_if_not_installed("jsonlite")
+    g <- .vizgen()
+    s <- plotSpec() + specLayer("polygon", color = "leiden_clus")
+    vl <- suppressMessages(asVegaLite(s, g, spat_unit = "aggregate"))
+    lyr <- vl$layer[[1]]
+    expect_identical(lyr$mark$type, "geoshape")
+    expect_identical(lyr$encoding$shape, list(field = "geom",
+        type = "geojson"))
+    expect_identical(vl$usermeta$giotto$geometry, "wkb")
+    expect_type(vl$datasets[[1]]$geom[[1]], "raw")
+})
+
+test_that("fastplotR refuses polygons before fetching", {
+    s <- plotSpec() + specLayer("polygon", color = "leiden_clus")
+    expect_error(renderSpec(s, list(), engine = "fastplotR"),
+        "cannot draw mark\\(s\\): polygon")
+})
+
+test_that("a filter keeps the same rows in memory and in duckdb", {
+    skip_if_not_installed("duckdb")
+    dt <- data.table::data.table(cell_ID = letters[1:6],
+        v = c(1, 2, NA, 4, 5, 6), k = c("a", "b", "a", NA, "b", "a"))
+    f <- list(preds = list(list(column = "v", op = "gt", value = 1),
+        list(column = "k", op = "oneOf", value = c("a", "b"))))
+    con <- DBI::dbConnect(duckdb::duckdb())
+    on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+    duckdb::duckdb_register(con, "t", dt)
+    lazy <- dplyr::tbl(con, "t")
+    ids <- function(x, f) {
+        sort(dplyr::pull(dplyr::collect(.spec_filter_tbl(x, f)), "cell_ID"))
+    }
+    expect_identical(ids(dt, f), c("b", "e", "f"))
+    expect_identical(ids(lazy, f), ids(dt, f))
+    # the background draws the rest, missing values included
+    f$negate <- TRUE
+    expect_identical(ids(dt, f), c("a", "c", "d"))
+    expect_identical(ids(lazy, f), ids(dt, f))
 })

@@ -30,4 +30,7 @@
     # renderSpec()'s ggplot engine switches to it
     init_option("giotto.plot_point_raster", 5e5)
     init_option("giotto.plot_raster_threshold", 1e5)
+
+    # what a plot spec reads a disk-backed object into (spatValues() output)
+    init_option("giotto.plot_carrier", "duckdb")
 }
