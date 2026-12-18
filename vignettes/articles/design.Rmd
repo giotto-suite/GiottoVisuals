@@ -438,6 +438,26 @@ keeps ggplot and Vega-Lite output in agreement (the tests compare colours).
 Colours come from the same palette options as the rest of the package
 ([Palette defaults](#palette-defaults)).
 
+**Resolving reads what it decides from, not the rows.** `spatValues()`
+returns a `data.table` for an object held in memory and a lazy query for a
+backed one (`giotto.plot_carrier`, DuckDB by default; see GiottoClass
+adr/0018). Resolve runs dplyr verbs that work the same on either: a zero-row
+read for column types, distinct values for categories, `min` / `max` for
+continuous domains, and each layer's filter as a `filter()` that runs where
+the table is. The spec names its columns and renames what `spatValues()`
+returns to them. Rows are read by an engine's adapter, after counting them
+(the ggplot raster switch counts first). Building this on the lazy path now,
+while most of a backed object's values are still held in memory, means the
+same code serves once they are not.
+
+**Polygons are a `geom` channel.** A `"polygon"` layer's outline is the value
+`"geom"` of polygon info, defaulting to the polygons named after the layer's
+spatial unit, and read as WKB. The ggplot adapter turns WKB into vertices
+with wk (`wk_coords()`: one group per polygon part, one subgroup per ring, so
+holes stay holes); measured on 500k 24-vertex polygons, 0.23 s against 1.2 s
+back through terra. Vega-Lite gets a `geoshape` over the WKB, declared in
+`usermeta.giotto`, which a stock Vega-Lite viewer does not draw.
+
 **Numeric cell metadata with few integer values is read as nominal**, because
 cluster labels are stored as numbers. This applies only to cell metadata: raw
 counts are integer-valued with few levels too. Which slot a name came from
@@ -485,10 +505,10 @@ many points is already ~5.5 MB against ~0.9 MB rasterized. The fastplotR
 engine leaves the decision to fastplotR. Rasterized points are plain dots, so
 a border, a shape or a mapped size is refused rather than dropped.
 
-**Not yet covered:** polygon, image and network layers; aggregation transforms
-(e.g. cluster-centre labels); `giottoMulti`; a references-only resolve mode
-for engines that read the store themselves (Rust over parquet), so that R does
-not pull the data at all. Prior sketches of the same idea live on the
+**Not yet covered:** image and network layers; polygons on the fastplotR
+engine (waits on fastplotR reading the Vega-Lite profile); one layer drawing
+from two spatial units (`unit_join`); aggregation transforms (e.g.
+cluster-centre labels); `giottoMulti`. Prior sketches of the same idea live on the
 unmerged `comp2` (`gplotData`, layer classes) and `scatter` (input sorting)
 branches.
 

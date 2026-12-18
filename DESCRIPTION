@@ -28,6 +28,7 @@ Imports:
     colorRamp2,
     cowplot (>= 0.9.4),
     data.table,
+    dplyr,
     ggplot2 (>= 3.1.1),
     GiottoUtils (>= 0.1.12),
     GiottoClass (>= 0.8.19),
@@ -68,6 +69,7 @@ Suggests:
     viridis,
     viridisLite,
     wesanderson,
+    wk,
     testthat (>= 3.0.0),
     knitr,
     rmarkdown

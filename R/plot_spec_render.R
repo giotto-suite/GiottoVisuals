@@ -164,26 +164,45 @@ renderSpec <- function(spec,
     invisible(TRUE)
 }
 
-# all predicates hold; `negate` keeps the rows they drop
-.spec_filter_rows <- function(dt, f) {
-    if (is.null(f)) return(rep(TRUE, nrow(dt)))
-    keep <- Reduce(`&`, lapply(f$preds, .spec_pred_rows, dt = dt))
-    if (isTRUE(f$negate)) !keep else keep
+# A layer's filter as a dplyr filter, so it runs where the table is: all
+# predicates hold, and `negate` keeps the rows they drop. A predicate on a
+# missing value is false, so a background draws those rows.
+.spec_filter_tbl <- function(x, f) {
+    if (is.null(f)) return(x)
+    keep <- Reduce(function(a, b) rlang::expr(!!a & !!b),
+        lapply(f$preds, .spec_pred_expr))
+    keep <- rlang::expr(coalesce(!!keep, FALSE))
+    if (isTRUE(f$negate)) keep <- rlang::expr(!(!!keep))
+    dplyr::filter(x, !!keep)
 }
 
-.spec_pred_rows <- function(dt, f) {
-    x <- dt[[f$column]]
+.spec_pred_expr <- function(f) {
+    x <- rlang::sym(f$column)
     v <- f$value
-    keep <- switch(f$op,
-        equal = x == v,
-        oneOf = x %in% v,
-        range = x >= v[[1L]] & x <= v[[2L]],
-        lt = x < v,
-        lte = x <= v,
-        gt = x > v,
-        gte = x >= v
+    switch(f$op,
+        equal = rlang::expr(!!x == !!v),
+        oneOf = rlang::expr(!!x %in% !!v),
+        range = rlang::expr(!!x >= !!v[[1L]] & !!x <= !!v[[2L]]),
+        lt = rlang::expr(!!x < !!v),
+        lte = rlang::expr(!!x <= !!v),
+        gt = rlang::expr(!!x > !!v),
+        gte = rlang::expr(!!x >= !!v)
     )
-    !is.na(keep) & keep
+}
+
+# The columns a layer draws from, read for that layer's rows.
+.spec_drawn <- function(r, l) {
+    cols <- unique(c("cell_ID", vapply(Filter(function(e) e$kind == "field",
+        l$encoding), `[[`, character(1L), "column"), r$facet$column))
+    x <- dplyr::select(.spec_filter_tbl(r$data[[l$data]], l$filter),
+        dplyr::all_of(cols))
+    data.table::as.data.table(dplyr::collect(x))
+}
+
+# How many rows a layer draws, counted where the table is.
+.spec_count <- function(r, l) {
+    dplyr::pull(dplyr::count(.spec_filter_tbl(r$data[[l$data]], l$filter)),
+        "n")
 }
 
 
@@ -204,8 +223,22 @@ renderSpec <- function(spec,
 # R's plain dot, which dense spatial plots need.
 .spec_gg_aes_for <- function(ch, mark, raster = FALSE) {
     # rasterized points are plain dots: `color` is their colour
-    if (mark == "point" && ch == "color" && !raster) return("fill")
+    if (mark %in% .spec_filled_marks && ch == "color" && !raster) {
+        return("fill")
+    }
+    if (mark == "polygon" && ch == "strokeWidth") return("linewidth")
     .spec_gg_aes[[ch]]
+}
+
+# A layer's WKB outlines as vertices, each carrying its polygon's columns.
+# `group` is a part, `subgroup` a ring, so holes are drawn as holes.
+.spec_gg_vertices <- function(dt, geom_col) {
+    package_check("wk", repository = "CRAN")
+    co <- wk::wk_coords(wk::wkb(lapply(dt[[geom_col]], as.raw)))
+    attrs <- dt[co$feature_id, setdiff(colnames(dt), geom_col), with = FALSE]
+    attrs[, `:=`(.gx = co$x, .gy = co$y, .part = co$part_id,
+        .ring = co$ring_id)]
+    attrs
 }
 
 .spec_build_ggplot <- function(r, points = "auto", threshold = 1e5,
@@ -216,13 +249,10 @@ renderSpec <- function(spec,
     scale_aes <- list()
 
     # One switch for the whole plot, on the points it draws, as fastplotR's
-    # backend = "auto" decides on what the view shows.
-    drawn <- lapply(r$layers, function(l) {
-        dt <- r$data[[l$data]]
-        dt[.spec_filter_rows(dt, l$filter)]
-    })
-    n_points <- sum(vapply(seq_along(drawn), function(i) {
-        if (r$layers[[i]]$mark == "point") nrow(drawn[[i]]) else 0L
+    # backend = "auto" decides on what the view shows. Counted before any
+    # row is read.
+    n_points <- sum(vapply(r$layers, function(l) {
+        if (l$mark == "point") .spec_count(r, l) else 0
     }, numeric(1L)))
     raster <- points == "raster" || (points == "auto" && n_points >= threshold)
     if (raster && points == "auto") {
@@ -239,7 +269,7 @@ renderSpec <- function(spec,
 
     for (i in seq_along(r$layers)) {
         l <- r$layers[[i]]
-        dt <- drawn[[i]]
+        dt <- .spec_drawn(r, l)
         ras <- raster && l$mark == "point"
 
         mapping <- list()
@@ -251,6 +281,12 @@ renderSpec <- function(spec,
                 list(shape = 21L, stroke = 0, colour = "black")
             }
         }
+        if (l$mark == "polygon") {
+            params <- list(colour = "black", linewidth = 0)
+            dt <- .spec_gg_vertices(dt, l$encoding$geom$column)
+            mapping <- list(x = quote(.data$.gx), y = quote(.data$.gy),
+                group = quote(.data$.part), subgroup = quote(.data$.ring))
+        }
         for (ch in names(l$encoding)) {
             e <- l$encoding[[ch]]
             if (ras && !.spec_gg_raster_ok(ch, e)) {
@@ -260,6 +296,9 @@ renderSpec <- function(spec,
                 ), ch), call. = FALSE)
             }
             if (ras && ch %in% c("stroke", "strokeWidth", "shape")) next
+            if (ch == "geom") next
+            # a background's point size and shape mean nothing to an outline
+            if (l$mark == "polygon" && ch %in% c("size", "shape")) next
             aes_name <- .spec_gg_aes_for(ch, l$mark, ras)
             if (e$kind == "value") {
                 v <- e$value
@@ -281,6 +320,11 @@ renderSpec <- function(spec,
             fc <- r$facet$column
             dt[[fc]] <- factor(dt[[fc]])
         }
+        # a border of width 0 is no border, as for points
+        if (l$mark == "polygon" && is.null(mapping$colour) &&
+            identical(params$linewidth, 0)) {
+            params$colour <- NA
+        }
 
         geom <- switch(l$mark,
             point = if (ras) {
@@ -296,7 +340,8 @@ renderSpec <- function(spec,
             },
             boxplot = ggplot2::geom_boxplot,
             violin = ggplot2::geom_violin,
-            line = ggplot2::geom_line
+            line = ggplot2::geom_line,
+            polygon = ggplot2::geom_polygon
         )
         p <- p + do.call(geom, c(
             list(data = dt, mapping = do.call(ggplot2::aes, mapping)),
@@ -411,7 +456,7 @@ renderSpec <- function(spec,
 
 .spec_vl_marks <- c(
     point = "point", text = "text", bar = "bar", boxplot = "boxplot",
-    line = "line", violin = "area"
+    line = "line", violin = "area", polygon = "geoshape"
 )
 
 .spec_vl_channels <- c(
@@ -433,8 +478,13 @@ renderSpec <- function(spec,
     data <- match.arg(data)
 
     datasets <- NULL
+    if (data != "none") {
+        r$data <- lapply(r$data, function(d) {
+            as.data.frame(dplyr::collect(d))
+        })
+    }
     if (data == "inline") {
-        datasets <- lapply(r$data, function(d) d)
+        datasets <- r$data
         data_ref <- function(dn) list(name = dn)
     } else if (data == "none") {
         data_ref <- function(dn) list(name = dn)
@@ -463,6 +513,11 @@ renderSpec <- function(spec,
     out <- list(`$schema` = .spec_vl_schema)
     if (!is.null(r$title)) out$title <- r$title
     if (!is.null(datasets)) out$datasets <- datasets
+    if (any(vapply(r$layers, `[[`, character(1L), "mark") == "polygon")) {
+        # Vega-Lite's geoshape reads GeoJSON; the geometry here is WKB
+        # (base64 in JSON), which only a reader of this extension draws
+        out$usermeta <- list(giotto = list(geometry = "wkb"))
+    }
 
     l1 <- r$layers[[1L]]
     if (l1$mark == "violin") {
@@ -497,6 +552,12 @@ renderSpec <- function(spec,
     enc <- list()
     for (ch in names(l$encoding)) {
         e <- l$encoding[[ch]]
+        if (ch == "geom") {
+            enc$shape <- list(field = .spec_vl_field(e$column),
+                type = "geojson")
+            next
+        }
+        if (l$mark == "polygon" && ch %in% c("size", "shape")) next
         vch <- .spec_vl_channels[[ch]]
         if (e$kind == "value") {
             v <- e$value
@@ -520,7 +581,7 @@ renderSpec <- function(spec,
     if (l$mark == "bar" && is.null(enc$y)) {
         enc$y <- list(aggregate = "count", type = "quantitative")
     }
-    if (l$mark == "point") {
+    if (l$mark %in% .spec_filled_marks) {
         # same defaults as the ggplot side: black border of width 0
         enc$stroke <- enc$stroke %null% list(value = "black")
         enc$strokeWidth <- enc$strokeWidth %null% list(value = 0)
@@ -761,8 +822,7 @@ print.vegaliteSpec <- function(x, ...) {
     cv <- do.call(fastplotR::sp_canvas, cv_args)
 
     for (l in r$layers) {
-        dt <- r$data[[l$data]]
-        dt <- dt[.spec_filter_rows(dt, l$filter)]
+        dt <- .spec_drawn(r, l)
         if (!nrow(dt)) next
         enc <- l$encoding
         x <- dt[[enc$x$column]]

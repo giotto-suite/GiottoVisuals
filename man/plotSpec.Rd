@@ -43,7 +43,7 @@ to one y unit, which spatial coordinates need.}
 \item{title}{plot title.}
 
 \item{mark}{one of \code{"point"}, \code{"text"}, \code{"bar"}, \code{"boxplot"},
-\code{"violin"} or \code{"line"}.}
+\code{"violin"}, \code{"line"} or \code{"polygon"}.}
 
 \item{filter}{optional. Selects the rows this layer draws. A field
 predicate is a list with \code{field} plus one of \code{equal}, \code{oneOf}, \code{range},
@@ -52,7 +52,8 @@ inputs as a channel, except bare names: \code{list()} evaluates them, so
 write \code{field = "leiden_clus"}. Pass a list of predicates to require all of
 them.}
 
-\item{background}{optional, point layers with a \code{filter} only. Also draw
+\item{background}{optional, point and polygon layers with a \code{filter}
+only. Also draw
 the rows the filter drops, underneath and without a legend. \code{TRUE} uses
 light grey, size 1, opacity 0.1 (as \code{\link[=spatPlot2D]{spatPlot2D()}}'s \verb{other_*}
 defaults); a named list of constants (\code{color}, \code{size}, \code{opacity},
@@ -119,9 +120,9 @@ types (\code{quantitative}, \code{nominal}, \code{ordinal}) and scale types.
 \section{Channels}{
 
 Channels are \code{x}, \code{y}, \code{color}, \code{fill}, \code{stroke}, \code{strokeWidth}, \code{size},
-\code{opacity}, \code{shape} and \code{text}. As in \code{\link[ggplot2:aes]{ggplot2::aes()}}, a bare name is
-data: \code{x = sdimx} looks up \code{sdimx} in the object and never reads a
-variable of that name. Inject a variable's value with \verb{!!}
+\code{opacity}, \code{shape}, \code{text} and \code{geom} (polygons). As in \code{\link[ggplot2:aes]{ggplot2::aes()}},
+a bare name is data: \code{x = sdimx} looks up \code{sdimx} in the object and never
+reads a variable of that name. Inject a variable's value with \verb{!!}
 (\code{color = !!my_colors}). Other inputs are evaluated, and each channel
 takes one of:
 \itemize{
@@ -140,13 +141,17 @@ holding one is no longer serializable. Unnamed vectors are refused:
 rows are matched by ID because a view or filter changes their order.
 }
 
-Points are always drawn as filled shapes with a border: \code{color} (or
+Points and polygons are drawn as filled shapes with a border: \code{color} (or
 \code{fill}) is the fill, \code{stroke} the border colour (default black) and
 \code{strokeWidth} its width (default 0). A borderless filled shape can be
 drawn smaller than R's plain dot. \code{stroke} and \code{strokeWidth} apply to
-points only. A constant \code{shape} is one of \code{"circle"}, \code{"square"},
-\code{"diamond"}, \code{"triangle-up"}, \code{"triangle-down"}; a mapped one takes at
-most those five levels.
+points and polygons only. A constant \code{shape} is one of \code{"circle"},
+\code{"square"}, \code{"diamond"}, \code{"triangle-up"}, \code{"triangle-down"}; a mapped one
+takes at most those five levels.
+
+A polygon's outline is its \code{geom} channel, which defaults to the polygons
+named after the layer's spatial unit (\code{specField("geom")}). Name others
+with \code{geom = specField("geom", poly_info = "nucleus")}.
 }
 
 \examples{
@@ -157,5 +162,5 @@ s <- plotSpec(coord = "fixed") +
         size = 1)
 s
 
-renderSpec(g, s)
+renderSpec(s, g)
 }

@@ -31,7 +31,11 @@ lookup. See \code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}.}
 }
 \value{
 a \code{resolvedSpec}: the prepared tables (\code{data}), the layers with
-their channels pointing at table columns, and the plot-level scales.
+their channels pointing at table columns, and the plot-level scales. On a
+disk-backed object the tables are lazy queries, as
+\code{getOption("giotto.plot_carrier", "duckdb")} names (see
+\code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}'s \code{output}); scales are computed from them
+without reading their rows.
 }
 \description{
 Fetch and prepare the values a \code{\link[=plotSpec]{plotSpec()}} needs: every field is looked
