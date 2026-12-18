@@ -5,8 +5,8 @@
 \title{Resolve a plot spec against a giotto object}
 \usage{
 resolveSpec(
-  gobject,
   spec,
+  gobject,
   spat_unit = NULL,
   feat_type = NULL,
   view = NULL,
@@ -15,9 +15,9 @@ resolveSpec(
 )
 }
 \arguments{
-\item{gobject}{giotto object}
-
 \item{spec}{a \code{\link[=plotSpec]{plotSpec()}}}
+
+\item{gobject}{giotto object}
 
 \item{spat_unit, feat_type}{optional. Default spatial unit and feature type
 for every field. A field's own location (\code{\link[=specField]{specField()}},
@@ -44,7 +44,7 @@ The result is independent of the engine that will draw it. Pass it to
 g <- GiottoData::loadGiottoMini("visium")
 s <- plotSpec() +
     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
-r <- resolveSpec(g, s)
+r <- resolveSpec(s, g)
 r
 r$data
 }

@@ -4,7 +4,7 @@ skip_if_no_mini <- function() skip_if_not_installed("GiottoData")
     suppressMessages(GiottoData::loadGiottoMini("visium", verbose = FALSE))
 }
 
-.resolve <- function(g, s, ...) suppressMessages(resolveSpec(g, s, ...))
+.resolve <- function(g, s, ...) suppressMessages(resolveSpec(s, g, ...))
 
 .spatial <- function(...) {
     plotSpec(coord = "fixed") +
@@ -176,7 +176,7 @@ test_that("a name that is also a colour: data wins, I() forces colour", {
     g <- .spec_mini()
     g$orange <- seq_len(624) %% 3
 
-    expect_message(r <- resolveSpec(g, .spatial(color = "orange")),
+    expect_message(r <- resolveSpec(.spatial(color = "orange"), g),
         "both a colour and a name")
     expect_identical(r$layers[[1]]$encoding$color$kind, "field")
 
@@ -202,7 +202,7 @@ test_that("supplied colours are drawn as given", {
     built <- ggplot2::ggplot_build(p)$data[[1]]$fill
     expect_setequal(unique(built), c("#FF0000", "#0000FF"))
 
-    vl <- renderSpec(r, engine = "vegalite")
+    vl <- asVegaLite(r)
     enc <- vl$layer[[1]]$encoding$color
     expect_true("scale" %in% names(enc))
     expect_null(enc$scale)
@@ -225,7 +225,7 @@ test_that("ggplot output renders, filtered and faceted", {
     s <- plotSpec(facet = specFacet("leiden_clus", ncol = 3)) +
         specLayer("point", x = "sdimx", y = "sdimy", color = "Gna12",
             filter = list(field = "leiden_clus", oneOf = c(1, 2)))
-    p <- suppressMessages(renderSpec(g, s,
+    p <- suppressMessages(renderSpec(s, g,
         show_plot = FALSE, save_plot = FALSE, return_plot = TRUE))
     b <- ggplot2::ggplot_build(p)
     expect_true(all(b$data[[1]]$PANEL %in% 1:2))
@@ -244,14 +244,14 @@ test_that("points are bordered shapes, stroke 0 unless given", {
         strokeWidth = 0.2, shape = "square"))
     b <- ggplot2::ggplot_build(renderSpec(r))$data[[1]]
     expect_true(all(b$shape == 22L & b$stroke == 0.2 & b$colour == "white"))
-    enc <- renderSpec(r, engine = "vegalite")$layer[[1]]$encoding
+    enc <- asVegaLite(r)$layer[[1]]$encoding
     expect_identical(enc$stroke$value, "white")
     expect_equal(enc$strokeWidth$value, round(0.2 * ggplot2::.stroke / 2, 2))
     expect_identical(enc$shape$value, "square")
 
     # default border spelled out for Vega-Lite too
-    enc <- renderSpec(.resolve(g, .spatial(color = "leiden_clus")),
-        engine = "vegalite")$layer[[1]]$encoding
+    enc <- asVegaLite(.resolve(g,
+        .spatial(color = "leiden_clus")))$layer[[1]]$encoding
     expect_identical(enc$strokeWidth$value, 0)
 })
 
@@ -275,7 +275,7 @@ test_that("filters AND their predicates; background draws the rest", {
     expect_identical(nrow(b[[1]]), sum(!fg))
     expect_true(all(b[[1]]$fill == "lightgrey" & b[[1]]$alpha == 0.3))
 
-    tf <- renderSpec(r, engine = "vegalite")$layer[[1]]$transform[[1]]
+    tf <- asVegaLite(r)$layer[[1]]$transform[[1]]
     expect_named(tf$filter, "not")
     expect_length(tf$filter$not$and, 2L)
 })
@@ -313,7 +313,7 @@ test_that("ggplot and Vega-Lite get the same colours", {
     p <- renderSpec(r)
     # points are filled shapes: the mapped colour is the fill
     gg_cols <- unique(ggplot2::ggplot_build(p)$data[[1]]$fill)
-    vl <- renderSpec(r, engine = "vegalite")
+    vl <- asVegaLite(r)
     vl_cols <- unclass(vl$layer[[1]]$encoding$color$scale$range)
     expect_setequal(gg_cols, vl_cols)
 })
@@ -327,8 +327,7 @@ test_that("Vega-Lite escapes field names and writes valid JSON", {
         y = specField("Dim.2", dim_reduction_to_use = "umap"),
         filter = list(field = "leiden_clus", oneOf = 1))
     f <- tempfile(fileext = ".json")
-    vl <- suppressMessages(renderSpec(g, s, engine = "vegalite",
-        engine_param = list(file = f)))
+    vl <- suppressMessages(asVegaLite(s, g, file = f))
     back <- jsonlite::fromJSON(f, simplifyVector = FALSE)
     lyr <- back$layer[[1]]
     expect_identical(lyr$encoding$x$field, "Dim\\.1")
@@ -338,13 +337,42 @@ test_that("Vega-Lite escapes field names and writes valid JSON", {
 })
 
 test_that("an engine refuses marks it cannot draw before fetching", {
-    s <- plotSpec() + specLayer("violin", x = "leiden_clus", y = "Gna12")
     # not a giotto object: the check must run before anything is resolved
-    expect_error(renderSpec(list(), s, engine = "vegalite"),
-        "cannot draw mark\\(s\\): violin")
     s <- plotSpec() + specLayer("bar", x = "leiden_clus")
-    expect_error(renderSpec(list(), s, engine = "fastplotr"),
+    expect_error(renderSpec(s, list(), engine = "fastplotR"),
         "cannot draw mark\\(s\\): bar")
+    s <- plotSpec() + specLayer("violin", x = "leiden_clus", y = "Gna12") +
+        specLayer("point", x = "leiden_clus", y = "Gna12")
+    expect_error(asVegaLite(s, list()), "needs a spec of its own")
+})
+
+test_that("a violin is a density per group in Vega-Lite", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    s <- plotSpec() + specLayer("violin", x = "leiden_clus", y = "Gna12",
+        fill = "leiden_clus")
+    vl <- suppressMessages(asVegaLite(s, g))
+    expect_identical(vl$mark$type, "area")
+    dens <- vl$transform[[length(vl$transform)]]
+    expect_identical(dens$density, "Gna12")
+    expect_identical(unclass(dens$groupby), "leiden_clus")
+    expect_identical(vl$encoding$column$field, "leiden_clus")
+    expect_identical(vl$encoding$x$stack, "center")
+    # the same fill colours ggplot draws
+    gg <- ggplot2::ggplot_build(suppressMessages(renderSpec(s, g,
+        show_plot = FALSE, save_plot = FALSE, return_plot = TRUE)))
+    expect_setequal(unique(gg$data[[1]]$fill),
+        unclass(vl$encoding$color$scale$range))
+})
+
+test_that("a resolved spec renders without the object", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    r <- .resolve(g, .spatial(color = "leiden_clus"))
+    expect_s3_class(renderSpec(r), "ggplot")
+    expect_error(renderSpec(r, g), "already resolved")
+    expect_error(renderSpec(.spatial(color = "leiden_clus")),
+        "a giotto object is needed")
 })
 
 test_that("ggplot rasterizes points past the threshold, same colours", {
@@ -384,7 +412,7 @@ test_that("fastplotR gets the ggplot colours, per point", {
     f <- tempfile(fileext = ".png")
     # fastplotR cannot refit a canvas without a dataset around its guide
     # band, and warns that the geometry is squeezed
-    cv <- suppressWarnings(suppressMessages(renderSpec(r, engine = "fastplotr",
+    cv <- suppressWarnings(suppressMessages(renderSpec(r, engine = "fastplotR",
         engine_param = list(file = f, backend = "fastplotR"))))
     expect_s3_class(cv, "sp_canvas")
     expect_identical(toupper(cv$layers[[1]]$col), toupper(gg_cols))
@@ -395,30 +423,9 @@ test_that("fastplotR refuses what it cannot draw", {
     skip_if_no_mini()
     skip_if_not_installed("fastplotR")
     g <- .spec_mini()
-    fp <- function(s) renderSpec(.resolve(g, s), engine = "fastplotr")
+    fp <- function(s) renderSpec(.resolve(g, s), engine = "fastplotR")
     expect_error(fp(.spatial(size = "Gna12")), "cannot draw a mapped `size`")
     expect_error(fp(.spatial(strokeWidth = 1)), "no point borders")
     expect_error(fp(.spatial(shape = "triangle-down")), "draws the shapes")
     expect_error(fp(.spatial() + specFacet("leiden_clus")), "does not facet")
-})
-
-test_that("data endings hand on the prepared tables", {
-    skip_if_no_mini()
-    g <- .spec_mini()
-    r <- .resolve(g, .spatial(color = "leiden_clus"))
-
-    d <- renderSpec(r, engine = "data.table")
-    expect_identical(d, r$data)
-
-    skip_if_not_installed("nanoarrow")
-    st <- renderSpec(r, engine = "arrowstream")
-    expect_s3_class(st[[1]], "nanoarrow_array_stream")
-    expect_equal(nrow(as.data.frame(st[[1]])), nrow(r$data[[1]]))
-
-    skip_if_not_installed("arrow")
-    dir <- tempfile()
-    paths <- renderSpec(r, engine = "parquet", engine_param = list(dir = dir))
-    back <- arrow::read_parquet(paths[[1]])
-    expect_equal(as.data.frame(back), as.data.frame(r$data[[1]]),
-        ignore_attr = TRUE)
 })

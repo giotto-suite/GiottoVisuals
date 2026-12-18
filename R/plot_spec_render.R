@@ -1,41 +1,36 @@
 # Plot spec: engines ####
 
-# Engines translate a resolvedSpec; they make no data or colour decisions of
-# their own (see plot_spec_resolve.R).
+# renderSpec() resolves a spec (plot_spec_resolve.R, engine-neutral) and hands
+# the result to an engine's adapter, which shapes it into what that engine
+# draws from. Adapters make no data or colour decisions of their own.
 
-.spec_engines <- c(
-    "ggplot", "vegalite", "fastplotr", "data.table", "arrowstream", "parquet"
-)
+.spec_engines <- c("ggplot", "fastplotR")
 
 
 #' @title Render a plot spec
 #' @name renderSpec
 #' @description
-#' Draw a [plotSpec()] with an engine, or hand its prepared data and plot
-#' description to something else.
+#' Draw a [plotSpec()] with an engine. The spec is resolved against the
+#' object first ([resolveSpec()]), which does not depend on the engine; the
+#' engine's adapter then shapes the result into what it draws from.
 #'
 #' * `"ggplot"`: a ggplot object, shown, saved and returned like every other
 #'   Giotto plot.
-#' * `"vegalite"`: a Vega-Lite spec (a list) with the prepared data either
-#'   inline or written beside it. Write it with `engine_param$file`.
-#' * `"fastplotr"`: a fastplotR plot (`sp_canvas`), drawn when saved with
+#' * `"fastplotR"`: a fastplotR plot (`sp_canvas`), drawn when saved with
 #'   `fastplotR::sp_save()` or `engine_param$file`. Spatial point and text
 #'   layers only. fastplotR picks its own backend (grid or Rust) unless
 #'   `engine_param$backend` says otherwise. Experimental; needs fastplotR's
 #'   `sp_` API.
-#' * `"data.table"`, `"arrowstream"`, `"parquet"`: the prepared tables
-#'   only, one per spatial unit and feature type, for engines outside R.
-#'   Columns are `cell_ID` plus one per field.
-#' @param x a giotto object, or a `resolvedSpec` from [resolveSpec()]
-#' @param spec a [plotSpec()]. Not needed when `x` is a `resolvedSpec`.
-#' @param engine where the plot goes. See Description.
+#'
+#' For the spec as Vega-Lite, see [asVegaLite()]; for the data a spec draws,
+#' `resolveSpec(spec, gobject)$data`.
+#' @param spec a [plotSpec()], or a `resolvedSpec` from [resolveSpec()]
+#' @param gobject giotto object. Not needed when `spec` is a `resolvedSpec`.
+#' @param engine what draws the plot. See Description.
 #' @param spat_unit,feat_type optional default spatial unit and feature type.
 #' See [resolveSpec()].
 #' @param view,space optional view and space names. See [resolveSpec()].
 #' @param engine_param named list of engine options:
-#' * `vegalite`: `data` (`"inline"` (default) or `"url"`), `dir` (where
-#'   `"url"` data files are written), `file` (write the spec as JSON),
-#'   `width` (default 400).
 #' * `ggplot`: `points` (`"auto"` (default), `"vector"` or `"raster"`) and
 #'   `raster_threshold`. `"auto"` draws point layers with
 #'   `scattermore::geom_scattermore()` once the plot draws at least
@@ -43,37 +38,28 @@
 #'   `getOption("giotto.plot_raster_threshold", 1e5)`. The raster's resolution
 #'   is `giotto.plot_point_raster`, as for the other plot functions.
 #'   Rasterized points take a constant size and no border or shape.
-#' * `fastplotr`: `file` (save to a .png, .pdf or .svg), `width` / `height`
+#' * `fastplotR`: `file` (save to a .png, .pdf or .svg), `width` / `height`
 #'   (pixels; the one left out follows the data's aspect, default 1200 on the
 #'   longer side), `dpi` (default 300), `backend` (`"auto"`, `"fastplotR"` or
 #'   `"rust"`; left out, fastplotR's `sp.backend` option or `"auto"`),
 #'   `legend_position` (left out, fastplotR's default).
-#' * `parquet`: `dir` (required).
 #' @inheritParams plot_output_params
 #' @param verbose be verbose
-#' @returns depends on `engine`: a ggplot object, a `vegaliteSpec` list, a
-#' fastplotR `sp_canvas`, a named list of data.tables or nanoarrow streams,
-#' or the written parquet paths.
+#' @returns a ggplot object, or a fastplotR `sp_canvas`
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec(coord = "fixed") +
 #'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
 #'
-#' renderSpec(g, s)
-#'
-#' # same data, same colours, as Vega-Lite
-#' vl <- renderSpec(g, s, engine = "vegalite")
+#' renderSpec(s, g)
 #'
 #' # resolve once, render many
-#' r <- resolveSpec(g, s)
-#' renderSpec(r, engine = "data.table")
+#' r <- resolveSpec(s, g)
+#' renderSpec(r)
 #' @export
-renderSpec <- function(x,
-    spec = NULL,
-    engine = c(
-        "ggplot", "vegalite", "fastplotr", "data.table", "arrowstream",
-        "parquet"
-    ),
+renderSpec <- function(spec,
+    gobject = NULL,
+    engine = c("ggplot", "fastplotR"),
     spat_unit = NULL,
     feat_type = NULL,
     view = NULL,
@@ -87,32 +73,11 @@ renderSpec <- function(x,
     verbose = NULL) {
     engine <- match.arg(engine, .spec_engines)
     checkmate::assert_list(engine_param, names = "unique")
-
-    gobject <- NULL
-    if (inherits(x, "resolvedSpec")) {
-        if (!is.null(spec) || !is.null(view) || !is.null(space) ||
-            !is.null(spat_unit) || !is.null(feat_type)) {
-            stop(paste(
-                "[renderSpec] `x` is already resolved; `spec`, `spat_unit`,",
-                "`feat_type`, `view` and `space` were applied by",
-                "resolveSpec()."
-            ), call. = FALSE)
-        }
-        .spec_check_engine(x$spec, engine)
-        r <- x
-    } else {
-        if (is.null(spec)) {
-            stop("[renderSpec] `spec` is required with a giotto object.",
-                call. = FALSE)
-        }
+    r <- .spec_resolved(spec, gobject, check = function(s) {
         # before resolving, so an unsupported mark costs no fetch
-        .spec_check_engine(spec, engine)
-        gobject <- x
-        r <- resolveSpec(gobject, spec,
-            spat_unit = spat_unit, feat_type = feat_type,
-            view = view, space = space, verbose = verbose
-        )
-    }
+        .spec_check_engine(s, engine)
+    }, spat_unit = spat_unit, feat_type = feat_type, view = view,
+        space = space, verbose = verbose, site = "renderSpec")
 
     switch(engine,
         ggplot = {
@@ -134,18 +99,7 @@ renderSpec <- function(x,
                 save_param = save_param
             )
         },
-        vegalite = {
-            vl <- .spec_build_vegalite(r,
-                data = engine_param$data %null% "inline",
-                dir = engine_param$dir,
-                width = engine_param$width %null% 400
-            )
-            if (!is.null(engine_param$file)) {
-                writeVegaLite(vl, engine_param$file)
-            }
-            vl
-        },
-        fastplotr = {
+        fastplotR = {
             package_check("fastplotR", repository = "github",
                 github_repo = "drieslab/fastplotR")
             cv <- .spec_build_fastplotr(r, engine_param)
@@ -154,38 +108,46 @@ renderSpec <- function(x,
             }
             if (isTRUE(show_plot)) fastplotR::sp_draw(cv)
             cv
-        },
-        data.table = r$data,
-        arrowstream = {
-            package_check("nanoarrow", repository = "CRAN")
-            lapply(r$data, nanoarrow::as_nanoarrow_array_stream)
-        },
-        parquet = {
-            package_check("arrow", repository = "CRAN")
-            dir <- engine_param$dir
-            if (is.null(dir)) {
-                stop("[renderSpec] engine \"parquet\" needs engine_param$dir.",
-                    call. = FALSE)
-            }
-            dir.create(dir, showWarnings = FALSE, recursive = TRUE)
-            paths <- vapply(names(r$data), function(dn) {
-                f <- file.path(dir, paste0(dn, ".parquet"))
-                arrow::write_parquet(r$data[[dn]], f)
-                f
-            }, character(1L))
-            invisible(paths)
         }
+    )
+}
+
+# A resolvedSpec from what a caller was given: one passed in as is (the
+# resolve settings were applied already), or a plotSpec resolved against
+# `gobject` after `check` has looked at it.
+.spec_resolved <- function(spec, gobject, check, spat_unit, feat_type, view,
+    space, verbose, site) {
+    if (inherits(spec, "resolvedSpec")) {
+        if (!is.null(gobject) || !is.null(view) || !is.null(space) ||
+            !is.null(spat_unit) || !is.null(feat_type)) {
+            stop(sprintf(paste(
+                "[%s] `spec` is already resolved; `gobject`, `spat_unit`,",
+                "`feat_type`, `view` and `space` were applied by",
+                "resolveSpec()."
+            ), site), call. = FALSE)
+        }
+        check(spec$spec)
+        return(spec)
+    }
+    checkmate::assert_class(spec, "plotSpec")
+    check(spec)
+    if (is.null(gobject)) {
+        stop(sprintf("[%s] a giotto object is needed to resolve the spec.",
+            site), call. = FALSE)
+    }
+    resolveSpec(spec, gobject,
+        spat_unit = spat_unit, feat_type = feat_type,
+        view = view, space = space, verbose = verbose
     )
 }
 
 
 # shared helpers ####
 
-# marks each engine can draw; data endings take any spec
+# marks each engine can draw
 .spec_engine_marks <- function(engine) {
     switch(engine,
-        vegalite = names(.spec_vl_marks),
-        fastplotr = c("point", "text"),
+        fastplotR = c("point", "text"),
         .spec_marks
     )
 }
@@ -449,7 +411,7 @@ renderSpec <- function(x,
 
 .spec_vl_marks <- c(
     point = "point", text = "text", bar = "bar", boxplot = "boxplot",
-    line = "line"
+    line = "line", violin = "area"
 )
 
 .spec_vl_channels <- c(
@@ -466,21 +428,17 @@ renderSpec <- function(x,
 .spec_vl_size <- function(s) round(pi / 4 * (s * ggplot2::.pt * 96 / 72)^2, 1)
 .spec_vl_stroke <- function(s) round(s * ggplot2::.stroke / 2, 2)
 
-.spec_build_vegalite <- function(r, data = c("inline", "url"), dir = NULL,
-    width = 400) {
+.spec_build_vegalite <- function(r, data = c("inline", "url", "none"),
+    dir = NULL, width = 400) {
     data <- match.arg(data)
-
-    vl_layers <- lapply(r$layers, function(l) .spec_vl_layer(l, r))
 
     datasets <- NULL
     if (data == "inline") {
         datasets <- lapply(r$data, function(d) d)
         data_ref <- function(dn) list(name = dn)
+    } else if (data == "none") {
+        data_ref <- function(dn) list(name = dn)
     } else {
-        if (is.null(dir)) {
-            stop("[renderSpec] Vega-Lite url data needs engine_param$dir.",
-                call. = FALSE)
-        }
         package_check("jsonlite", repository = "CRAN")
         dir.create(dir, showWarnings = FALSE, recursive = TRUE)
         for (dn in names(r$data)) {
@@ -506,6 +464,14 @@ renderSpec <- function(x,
     if (!is.null(r$title)) out$title <- r$title
     if (!is.null(datasets)) out$datasets <- datasets
 
+    l1 <- r$layers[[1L]]
+    if (l1$mark == "violin") {
+        # one view, faceted by group (.spec_check_vegalite())
+        v <- .spec_vl_violin(l1, r)
+        v$data <- data_ref(l1$data)
+        return(structure(c(out, v), class = c("vegaliteSpec", "list")))
+    }
+    vl_layers <- lapply(r$layers, function(l) .spec_vl_layer(l, r))
     if (is.null(r$facet)) {
         for (i in seq_along(vl_layers)) {
             vl_layers[[i]]$data <- data_ref(r$layers[[i]]$data)
@@ -578,6 +544,40 @@ renderSpec <- function(x,
     out
 }
 
+# Vega-Lite has no violin mark: a density transform per group, drawn as an
+# area centred on each group's column (Vega-Lite's own violin example).
+.spec_vl_violin <- function(l, r) {
+    base <- .spec_vl_layer(l, r)
+    enc <- base$encoding
+    group <- l$encoding$x$column
+    value <- l$encoding$y$column
+    fill <- enc$color %null% enc$fill
+    groupby <- unique(c(group, if (!is.null(fill$field)) l$encoding[[
+        if (!is.null(enc$color)) "color" else "fill"]]$column))
+    out <- list(
+        width = 80,
+        transform = c(base$transform, list(list(
+            density = .spec_vl_field(value),
+            groupby = I(.spec_vl_field(groupby))
+        ))),
+        mark = list(type = "area", orient = "horizontal"),
+        encoding = list(
+            y = list(field = "value", type = "quantitative",
+                title = l$encoding$y$title),
+            x = list(field = "density", type = "quantitative",
+                stack = "center", impute = NULL, title = NULL,
+                axis = list(labels = FALSE, values = I(0), grid = FALSE,
+                    ticks = TRUE)),
+            column = list(field = .spec_vl_field(group), type = "nominal",
+                spacing = 0, title = l$encoding$x$title,
+                header = list(titleOrient = "bottom",
+                    labelOrient = "bottom", labelPadding = 0))
+        )
+    )
+    if (!is.null(fill)) out$encoding$color <- fill
+    out
+}
+
 .spec_vl_scale <- function(ch, s) {
     if (is.null(s)) return(list())
     sc <- list()
@@ -604,19 +604,73 @@ renderSpec <- function(x,
 }
 
 
-#' @title Write a Vega-Lite spec
-#' @name writeVegaLite
-#' @description Write a spec from `renderSpec(engine = "vegalite")` as JSON.
-#' @param x a `vegaliteSpec`
-#' @param file path to write
-#' @param pretty indent the JSON
-#' @returns `file`, invisibly
+#' @title A plot spec as Vega-Lite
+#' @name asVegaLite
+#' @description
+#' The spec resolved against an object and written out as a Vega-Lite spec:
+#' the same data, scales and colours [renderSpec()] draws with. Mainly for
+#' export, to view or edit in any Vega-Lite tool.
+#'
+#' A violin is drawn as a density per group, faceted by group, so a spec
+#' holding one is a single layer without its own facet.
+#' @param spec a [plotSpec()], or a `resolvedSpec` from [resolveSpec()]
+#' @param gobject giotto object. Not needed when `spec` is a `resolvedSpec`.
+#' @param spat_unit,feat_type,view,space see [resolveSpec()]
+#' @param data where the data goes: `"inline"` in the spec, `"files"` as
+#' JSON files beside `file` (referenced by relative URL), or `"none"`
+#' (datasets are named but not included)
+#' @param file optional path to write the spec to, as JSON
+#' @param width plot width in pixels
+#' @param pretty indent the JSON written to `file`
+#' @param verbose be verbose
+#' @returns a `vegaliteSpec` list; invisibly when written to `file`
+#' @examples
+#' g <- GiottoData::loadGiottoMini("visium")
+#' s <- plotSpec(coord = "fixed") +
+#'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+#' vl <- asVegaLite(s, g)
+#' vl
 #' @export
-writeVegaLite <- function(x, file, pretty = TRUE) {
-    checkmate::assert_class(x, "vegaliteSpec")
+asVegaLite <- function(spec,
+    gobject = NULL,
+    spat_unit = NULL,
+    feat_type = NULL,
+    view = NULL,
+    space = NULL,
+    data = c("inline", "files", "none"),
+    file = NULL,
+    width = 400,
+    pretty = TRUE,
+    verbose = NULL) {
+    data <- match.arg(data)
+    if (data == "files" && is.null(file)) {
+        stop("[asVegaLite] data = \"files\" writes the data beside `file`.",
+            call. = FALSE)
+    }
+    r <- .spec_resolved(spec, gobject, check = .spec_check_vegalite,
+        spat_unit = spat_unit, feat_type = feat_type, view = view,
+        space = space, verbose = verbose, site = "asVegaLite")
+    vl <- .spec_build_vegalite(r,
+        data = if (data == "files") "url" else data,
+        dir = if (!is.null(file)) dirname(file), width = width
+    )
+    if (is.null(file)) return(vl)
     package_check("jsonlite", repository = "CRAN")
-    writeLines(.spec_vl_json(x, pretty = pretty), file)
-    invisible(file)
+    writeLines(.spec_vl_json(vl, pretty = pretty), file)
+    invisible(vl)
+}
+
+# A violin is a faceted view of its own in Vega-Lite, so it cannot share the
+# plot with other layers or a facet of the spec's.
+.spec_check_vegalite <- function(spec) {
+    marks <- vapply(spec$layers, `[[`, character(1L), "mark")
+    if ("violin" %in% marks &&
+        (length(marks) > 1L || !is.null(spec$facet))) {
+        stop(paste("[asVegaLite] a violin is drawn faceted by group in",
+            "Vega-Lite, so it needs a spec of its own: one layer, no facet."),
+            call. = FALSE)
+    }
+    invisible(TRUE)
 }
 
 .spec_vl_json <- function(x, pretty = TRUE) {
@@ -628,16 +682,18 @@ writeVegaLite <- function(x, file, pretty = TRUE) {
 
 #' @export
 print.vegaliteSpec <- function(x, ...) {
-    n_layer <- length(x$layer %null% x$spec$layer)
+    # a violin is a single view, with no layer list
+    n_layer <- max(1L, length(x$layer %null% x$spec$layer))
     cat("<vegaliteSpec>", n_layer, "layer(s)")
     if (!is.null(x$datasets)) {
         cat(", inline data:", paste(sprintf("%s (%d rows)",
             names(x$datasets), vapply(x$datasets, nrow, integer(1L))),
             collapse = ", "))
     } else {
-        cat(", url data")
+        cat(", data by reference")
     }
-    cat("\n  write with writeVegaLite(); view at https://vega.github.io/editor\n")
+    cat("\n  write with asVegaLite(file =); view at",
+        "https://vega.github.io/editor\n")
     invisible(x)
 }
 
@@ -658,11 +714,11 @@ print.vegaliteSpec <- function(x, ...) {
 
 .spec_build_fastplotr <- function(r, param = list()) {
     if (!is.null(r$facet)) {
-        stop("[renderSpec] engine \"fastplotr\" does not facet.",
+        stop("[renderSpec] engine \"fastplotR\" does not facet.",
             call. = FALSE)
     }
     if (!is.null(r$title)) {
-        stop("[renderSpec] engine \"fastplotr\" draws no plot title.",
+        stop("[renderSpec] engine \"fastplotR\" draws no plot title.",
             call. = FALSE)
     }
     for (ch in c("x", "y")) {
@@ -670,7 +726,7 @@ print.vegaliteSpec <- function(x, ...) {
         if (is.null(s) || s$type != "quantitative" ||
             !identical(s$transform, "linear")) {
             stop(sprintf(paste(
-                "[renderSpec] engine \"fastplotr\" draws spatial layers:",
+                "[renderSpec] engine \"fastplotR\" draws spatial layers:",
                 "`%s` must map a linear quantitative field."
             ), ch), call. = FALSE)
         }
@@ -762,27 +818,27 @@ print.vegaliteSpec <- function(x, ...) {
         const <- e$kind == "value"
         if (!(ch %in% if (const) .spec_fp_constant else .spec_fp_mapped)) {
             stop(sprintf(
-                "[renderSpec] engine \"fastplotr\" cannot draw a %s `%s`.",
+                "[renderSpec] engine \"fastplotR\" cannot draw a %s `%s`.",
                 if (const) "constant" else "mapped", ch
             ), call. = FALSE)
         }
     }
     sw <- l$encoding$strokeWidth$value
     if (!is.null(sw) && any(sw != 0)) {
-        stop("[renderSpec] engine \"fastplotr\" draws no point borders;",
+        stop("[renderSpec] engine \"fastplotR\" draws no point borders;",
             " leave `strokeWidth` at 0.", call. = FALSE)
     }
     shape <- l$encoding$shape$value
     if (!is.null(shape) && !shape %in% names(.spec_fp_shapes)) {
         stop(sprintf(
-            "[renderSpec] engine \"fastplotr\" draws the shapes: %s.",
+            "[renderSpec] engine \"fastplotR\" draws the shapes: %s.",
             paste(names(.spec_fp_shapes), collapse = ", ")
         ), call. = FALSE)
     }
     s <- l$encoding$color
     if (!is.null(s) && s$kind == "field" &&
         identical(s$scale$transform, "symlog")) {
-        stop("[renderSpec] engine \"fastplotr\" has no symlog colour scale.",
+        stop("[renderSpec] engine \"fastplotR\" has no symlog colour scale.",
             call. = FALSE)
     }
     invisible(TRUE)

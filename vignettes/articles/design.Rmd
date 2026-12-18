@@ -395,10 +395,17 @@ outside sample meaningless.
 that entry functions interleave (see [Package Layers](#package-layers)):
 
 ```
-plotSpec() + specLayer(...)        what to draw: marks, channels, scales
-    -> resolveSpec(gobject, spec)  fetch + prepare, engine-independent
-    -> renderSpec(x, engine = )    translate, or hand the tables on
+plotSpec() + specLayer(...)          what to draw: marks, channels, scales
+    -> resolveSpec(spec, gobject)    fetch + prepare, engine-independent
+    -> renderSpec(spec, gobject,     an engine's adapter shapes the result
+           engine = )                for that engine and draws it
+asVegaLite(spec, gobject)            the resolved spec as Vega-Lite (export)
 ```
+
+`renderSpec()` = a check that the engine can draw the spec's marks (before
+anything is fetched) + `resolveSpec()` + the engine's adapter. Its engines are
+the ones that draw; the spec as Vega-Lite is an export (`asVegaLite()`), and
+the data a spec draws is `resolveSpec()$data`, so neither is an engine.
 
 **The spec holds references, never data or a gobject.** Each channel is a
 *field* (a name plus its svkey location), a *constant*, or a *supplied
@@ -452,15 +459,15 @@ a layer underneath with constant styling and the filter negated
 ranges, cover only the rows drawn; category colours are assigned over every
 level first, so a level keeps its colour when a filter changes.
 
-**Endings.** `"ggplot"` returns through `plot_output_handler()`. `"vegalite"`
-writes data inline or as JSON files beside the spec (relative URLs, which
-resolve against the page that loads the spec). `"data.table"`,
-`"arrowstream"` and `"parquet"` hand on the prepared tables for engines
-outside R — the same tables the R engines draw from, before layer filters.
+**Endings.** `"ggplot"` returns through `plot_output_handler()`.
+`asVegaLite()` writes data inline, as JSON files beside the spec (relative
+URLs, which resolve against the page that loads the spec), or not at all.
+Vega-Lite has no violin mark: a violin is a density transform per group drawn
+as an area, faceted by group, so a spec holding one is a single layer.
 Marks an engine cannot draw are refused before resolving, so they cost no
 fetch.
 
-**fastplotR takes mapped colours, not scales.** `"fastplotr"` hands
+**fastplotR takes mapped colours, not scales.** `"fastplotR"` hands
 fastplotR's `sp_` API explicit points and text with one colour per row,
 mapped from the resolved scales exactly as the ggplot engine maps them, so
 the two agree point for point; the legend or colour bar is built from the
