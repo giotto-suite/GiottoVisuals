@@ -119,9 +119,9 @@ NULL
 .gg_emptied <- function(gobject, samples, spat_unit = NULL) {
     su <- spat_unit %null% GiottoClass::set_default_spat_unit(gobject)
     if (is.null(su)) return(rep(FALSE, length(samples)))
-    map <- GiottoClass::gmultiMapping(gobject, "spat_unit")[[su]]
+    map <- GiottoClass::gmultiMapping(gobject, "spat_unit", su)
     vapply(samples, function(s) {
-        child_su <- if (is.null(map)) su else unname(map[s])
+        child_su <- unname(map[s])
         if (is.na(child_su)) return(FALSE)
         sl <- tryCatch(GiottoClass::getSpatialLocations(gobject@objects[[s]],
             spat_unit = child_su, output = "data.table"),
@@ -342,8 +342,7 @@ NULL
     ft <- feat_type %null%
         GiottoClass::set_default_feat_type(gobject, spat_unit = su)
     child_name <- function(axis, handle) {
-        map <- GiottoClass::gmultiMapping(gobject, axis)[[handle]]
-        if (is.null(map)) handle else unname(map[sample])
+        unname(GiottoClass::gmultiMapping(gobject, axis, handle)[sample])
     }
     child_su <- child_name("spat_unit", su)
     child_ft <- child_name("feat_type", ft)
