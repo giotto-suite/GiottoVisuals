@@ -22,8 +22,8 @@
 #' type, field types are settled, and scale domains and colours are fixed.
 #' The result is independent of the engine that will draw it. Pass it to
 #' [renderSpec()].
-#' @param gobject giotto object
 #' @param spec a [plotSpec()]
+#' @param gobject giotto object
 #' @param spat_unit,feat_type optional. Default spatial unit and feature type
 #' for every field. A field's own location ([specField()],
 #' [GiottoClass::svkey()]) wins over these; without either, the object's
@@ -37,11 +37,11 @@
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec() +
 #'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
-#' r <- resolveSpec(g, s)
+#' r <- resolveSpec(s, g)
 #' r
 #' r$data
 #' @export
-resolveSpec <- function(gobject, spec, spat_unit = NULL, feat_type = NULL,
+resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     view = NULL, space = NULL, verbose = NULL) {
     checkmate::assert_class(spec, "plotSpec")
     if (!length(spec$layers)) {

@@ -5,9 +5,9 @@
 \title{Render a plot spec}
 \usage{
 renderSpec(
-  x,
-  spec = NULL,
-  engine = c("ggplot", "vegalite", "fastplotr", "data.table", "arrowstream", "parquet"),
+  spec,
+  gobject = NULL,
+  engine = c("ggplot", "fastplotR"),
   spat_unit = NULL,
   feat_type = NULL,
   view = NULL,
@@ -22,11 +22,11 @@ renderSpec(
 )
 }
 \arguments{
-\item{x}{a giotto object, or a \code{resolvedSpec} from \code{\link[=resolveSpec]{resolveSpec()}}}
+\item{spec}{a \code{\link[=plotSpec]{plotSpec()}}, or a \code{resolvedSpec} from \code{\link[=resolveSpec]{resolveSpec()}}}
 
-\item{spec}{a \code{\link[=plotSpec]{plotSpec()}}. Not needed when \code{x} is a \code{resolvedSpec}.}
+\item{gobject}{giotto object. Not needed when \code{spec} is a \code{resolvedSpec}.}
 
-\item{engine}{where the plot goes. See Description.}
+\item{engine}{what draws the plot. See Description.}
 
 \item{spat_unit, feat_type}{optional default spatial unit and feature type.
 See \code{\link[=resolveSpec]{resolveSpec()}}.}
@@ -35,9 +35,6 @@ See \code{\link[=resolveSpec]{resolveSpec()}}.}
 
 \item{engine_param}{named list of engine options:
 \itemize{
-\item \code{vegalite}: \code{data} (\code{"inline"} (default) or \code{"url"}), \code{dir} (where
-\code{"url"} data files are written), \code{file} (write the spec as JSON),
-\code{width} (default 400).
 \item \code{ggplot}: \code{points} (\code{"auto"} (default), \code{"vector"} or \code{"raster"}) and
 \code{raster_threshold}. \code{"auto"} draws point layers with
 \code{scattermore::geom_scattermore()} once the plot draws at least
@@ -45,12 +42,11 @@ See \code{\link[=resolveSpec]{resolveSpec()}}.}
 \code{getOption("giotto.plot_raster_threshold", 1e5)}. The raster's resolution
 is \code{giotto.plot_point_raster}, as for the other plot functions.
 Rasterized points take a constant size and no border or shape.
-\item \code{fastplotr}: \code{file} (save to a .png, .pdf or .svg), \code{width} / \code{height}
+\item \code{fastplotR}: \code{file} (save to a .png, .pdf or .svg), \code{width} / \code{height}
 (pixels; the one left out follows the data's aspect, default 1200 on the
 longer side), \code{dpi} (default 300), \code{backend} (\code{"auto"}, \code{"fastplotR"} or
 \code{"rust"}; left out, fastplotR's \code{sp.backend} option or \code{"auto"}),
 \code{legend_position} (left out, fastplotR's default).
-\item \code{parquet}: \code{dir} (required).
 }}
 
 \item{show_plot}{logical. show plot}
@@ -68,39 +64,33 @@ change save_name in save_param}
 \item{verbose}{be verbose}
 }
 \value{
-depends on \code{engine}: a ggplot object, a \code{vegaliteSpec} list, a
-fastplotR \code{sp_canvas}, a named list of data.tables or nanoarrow streams,
-or the written parquet paths.
+a ggplot object, or a fastplotR \code{sp_canvas}
 }
 \description{
-Draw a \code{\link[=plotSpec]{plotSpec()}} with an engine, or hand its prepared data and plot
-description to something else.
+Draw a \code{\link[=plotSpec]{plotSpec()}} with an engine. The spec is resolved against the
+object first (\code{\link[=resolveSpec]{resolveSpec()}}), which does not depend on the engine; the
+engine's adapter then shapes the result into what it draws from.
 \itemize{
 \item \code{"ggplot"}: a ggplot object, shown, saved and returned like every other
 Giotto plot.
-\item \code{"vegalite"}: a Vega-Lite spec (a list) with the prepared data either
-inline or written beside it. Write it with \code{engine_param$file}.
-\item \code{"fastplotr"}: a fastplotR plot (\code{sp_canvas}), drawn when saved with
+\item \code{"fastplotR"}: a fastplotR plot (\code{sp_canvas}), drawn when saved with
 \code{fastplotR::sp_save()} or \code{engine_param$file}. Spatial point and text
 layers only. fastplotR picks its own backend (grid or Rust) unless
 \code{engine_param$backend} says otherwise. Experimental; needs fastplotR's
 \code{sp_} API.
-\item \code{"data.table"}, \code{"arrowstream"}, \code{"parquet"}: the prepared tables
-only, one per spatial unit and feature type, for engines outside R.
-Columns are \code{cell_ID} plus one per field.
 }
+
+For the spec as Vega-Lite, see \code{\link[=asVegaLite]{asVegaLite()}}; for the data a spec draws,
+\code{resolveSpec(spec, gobject)$data}.
 }
 \examples{
 g <- GiottoData::loadGiottoMini("visium")
 s <- plotSpec(coord = "fixed") +
     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
 
-renderSpec(g, s)
-
-# same data, same colours, as Vega-Lite
-vl <- renderSpec(g, s, engine = "vegalite")
+renderSpec(s, g)
 
 # resolve once, render many
-r <- resolveSpec(g, s)
-renderSpec(r, engine = "data.table")
+r <- resolveSpec(s, g)
+renderSpec(r)
 }
