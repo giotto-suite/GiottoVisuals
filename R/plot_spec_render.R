@@ -30,6 +30,8 @@
 #' @param spat_unit,feat_type optional default spatial unit and feature type.
 #' See [resolveSpec()].
 #' @param view,space optional view and space names. See [resolveSpec()].
+#' @param ext,xlim,ylim optional plot window, in plotted coordinates. See
+#' [resolveSpec()]. Outlines crossing its edge are clipped there.
 #' @param engine_param named list of engine options:
 #' * `ggplot`: `points` (`"auto"` (default), `"vector"` or `"raster"`) and
 #'   `raster_threshold`. `"auto"` draws point layers with
@@ -64,6 +66,9 @@ renderSpec <- function(spec,
     feat_type = NULL,
     view = NULL,
     space = NULL,
+    ext = NULL,
+    xlim = NULL,
+    ylim = NULL,
     engine_param = list(),
     show_plot = NULL,
     return_plot = NULL,
@@ -77,7 +82,8 @@ renderSpec <- function(spec,
         # before resolving, so an unsupported mark costs no fetch
         .spec_check_engine(s, engine)
     }, spat_unit = spat_unit, feat_type = feat_type, view = view,
-        space = space, verbose = verbose, site = "renderSpec")
+        space = space, ext = ext, xlim = xlim, ylim = ylim,
+        verbose = verbose, site = "renderSpec")
 
     switch(engine,
         ggplot = {
@@ -116,14 +122,15 @@ renderSpec <- function(spec,
 # resolve settings were applied already), or a plotSpec resolved against
 # `gobject` after `check` has looked at it.
 .spec_resolved <- function(spec, gobject, check, spat_unit, feat_type, view,
-    space, verbose, site) {
+    space, ext = NULL, xlim = NULL, ylim = NULL, verbose, site) {
     if (inherits(spec, "resolvedSpec")) {
-        if (!is.null(gobject) || !is.null(view) || !is.null(space) ||
-            !is.null(spat_unit) || !is.null(feat_type)) {
+        given <- list(gobject, spat_unit, feat_type, view, space, ext, xlim,
+            ylim)
+        if (!all(vapply(given, is.null, logical(1L)))) {
             stop(sprintf(paste(
                 "[%s] `spec` is already resolved; `gobject`, `spat_unit`,",
-                "`feat_type`, `view` and `space` were applied by",
-                "resolveSpec()."
+                "`feat_type`, `view`, `space` and the window (`ext`, `xlim`,",
+                "`ylim`) were applied by resolveSpec()."
             ), site), call. = FALSE)
         }
         check(spec$spec)
@@ -137,7 +144,8 @@ renderSpec <- function(spec,
     }
     resolveSpec(spec, gobject,
         spat_unit = spat_unit, feat_type = feat_type,
-        view = view, space = space, verbose = verbose
+        view = view, space = space, ext = ext, xlim = xlim, ylim = ylim,
+        verbose = verbose
     )
 }
 
@@ -375,7 +383,17 @@ renderSpec <- function(spec,
             ggplot2::vars(.data[[r$facet$column]]), ncol = r$facet$ncol
         )
     }
-    if (identical(r$coord, "fixed")) p <- p + ggplot2::coord_fixed()
+    # Limits on the coord, not the scales: scale limits drop every vertex
+    # outside them, which redraws a polygon crossing the edge as another
+    # shape. The coord clips it.
+    lims <- if (is.null(r$window)) list() else {
+        list(xlim = r$window[1:2], ylim = r$window[3:4], expand = FALSE)
+    }
+    if (identical(r$coord, "fixed")) {
+        p <- p + do.call(ggplot2::coord_fixed, lims)
+    } else if (length(lims)) {
+        p <- p + do.call(ggplot2::coord_cartesian, lims)
+    }
     if (!is.null(r$title)) p <- p + ggplot2::ggtitle(r$title)
     p
 }
@@ -480,6 +498,7 @@ renderSpec <- function(spec,
     datasets <- NULL
     if (data != "none") {
         r$data <- lapply(r$data, function(d) {
+            d <- dplyr::select(d, -dplyr::any_of(.spec_window_cols))
             as.data.frame(dplyr::collect(d))
         })
     }
@@ -548,6 +567,8 @@ renderSpec <- function(spec,
     # unsupported marks were refused by .spec_check_engine()
     mark <- list(type = .spec_vl_marks[[l$mark]])
     if (l$mark == "point") mark$filled <- TRUE
+    # the window's edge cuts what crosses it
+    if (!is.null(r$window)) mark$clip <- TRUE
 
     enc <- list()
     for (ch in names(l$encoding)) {
@@ -575,7 +596,7 @@ renderSpec <- function(spec,
         enc[[vch]] <- c(
             list(field = .spec_vl_field(e$column), type = e$type,
                 title = e$title),
-            .spec_vl_scale(ch, r$scales[[ch]])
+            .spec_vl_scale(ch, r$scales[[ch]], window = !is.null(r$window))
         )
     }
     if (l$mark == "bar" && is.null(enc$y)) {
@@ -639,12 +660,16 @@ renderSpec <- function(spec,
     out
 }
 
-.spec_vl_scale <- function(ch, s) {
+.spec_vl_scale <- function(ch, s, window = FALSE) {
     if (is.null(s)) return(list())
     sc <- list()
     if (s$type == "quantitative") {
         if (!identical(s$transform, "linear")) sc$type <- s$transform
         if (ch %in% c("x", "y")) sc$zero <- FALSE
+        if (ch %in% c("x", "y") && window) {
+            sc$domain <- I(s$domain)
+            sc$nice <- FALSE
+        }
     }
     if (ch == "shape") {
         sc$domain <- I(s$domain)
@@ -676,7 +701,7 @@ renderSpec <- function(spec,
 #' holding one is a single layer without its own facet.
 #' @param spec a [plotSpec()], or a `resolvedSpec` from [resolveSpec()]
 #' @param gobject giotto object. Not needed when `spec` is a `resolvedSpec`.
-#' @param spat_unit,feat_type,view,space see [resolveSpec()]
+#' @param spat_unit,feat_type,view,space,ext,xlim,ylim see [resolveSpec()]
 #' @param data where the data goes: `"inline"` in the spec, `"files"` as
 #' JSON files beside `file` (referenced by relative URL), or `"none"`
 #' (datasets are named but not included)
@@ -698,6 +723,9 @@ asVegaLite <- function(spec,
     feat_type = NULL,
     view = NULL,
     space = NULL,
+    ext = NULL,
+    xlim = NULL,
+    ylim = NULL,
     data = c("inline", "files", "none"),
     file = NULL,
     width = 400,
@@ -710,7 +738,8 @@ asVegaLite <- function(spec,
     }
     r <- .spec_resolved(spec, gobject, check = .spec_check_vegalite,
         spat_unit = spat_unit, feat_type = feat_type, view = view,
-        space = space, verbose = verbose, site = "asVegaLite")
+        space = space, ext = ext, xlim = xlim, ylim = ylim,
+        verbose = verbose, site = "asVegaLite")
     vl <- .spec_build_vegalite(r,
         data = if (data == "files") "url" else data,
         dir = if (!is.null(file)) dirname(file), width = width
@@ -800,8 +829,14 @@ print.vegaliteSpec <- function(x, ...) {
         if (w == 0) w <- 1
         d + c(-1, 1) * 0.05 * w
     }
-    xd <- pad(r$scales$x$domain)
-    yd <- pad(r$scales$y$domain)
+    # a window is the canvas as given
+    if (is.null(r$window)) {
+        xd <- pad(r$scales$x$domain)
+        yd <- pad(r$scales$y$domain)
+    } else {
+        xd <- r$window[1:2]
+        yd <- r$window[3:4]
+    }
     asp <- diff(yd) / diff(xd)
     width <- param$width
     height <- param$height
