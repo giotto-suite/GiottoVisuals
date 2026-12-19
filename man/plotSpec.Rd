@@ -69,7 +69,7 @@ Inferred from the values when not given.}
 
 \item{scale}{optional. A \code{\link[=specScale]{specScale()}}.}
 
-\item{expression_values, spat_loc_name, spat_enr_name, poly_info, dim_reduction_to_use, dim_reduction_name, slot}{where to look, as in \code{\link[GiottoClass:svkey]{GiottoClass::svkey()}}.}
+\item{spat_unit, feat_type, expression_values, spat_loc_name, spat_enr_name, poly_info, dim_reduction_to_use, dim_reduction_name, slot}{where to look, as in \code{\link[GiottoClass:svkey]{GiottoClass::svkey()}}.}
 
 \item{transform}{\code{"linear"} (none), \code{"log"}, \code{"sqrt"} or \code{"symlog"}
 (pseudo-log, which accepts zero).}
