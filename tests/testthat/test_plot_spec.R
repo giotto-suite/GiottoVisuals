@@ -257,6 +257,20 @@ test_that("points are bordered shapes, stroke 0 unless given", {
     expect_identical(enc$strokeWidth$value, 0)
 })
 
+test_that("a point with no colour gets a visible default fill", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    r <- .resolve(g, .spatial())
+    b <- ggplot2::ggplot_build(renderSpec(r))$data[[1]]
+    expect_true(all(b$fill == "lightblue"))
+    enc <- asVegaLite(r)$layer[[1]]$encoding
+    expect_identical(enc$color$value, "lightblue")
+    # a fill given either way is kept
+    b <- ggplot2::ggplot_build(renderSpec(.resolve(g,
+        .spatial(fill = "red"))))$data[[1]]
+    expect_true(all(b$fill == "red"))
+})
+
 test_that("filters AND their predicates; background draws the rest", {
     skip_if_no_mini()
     g <- .spec_mini()
