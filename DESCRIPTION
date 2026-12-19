@@ -28,6 +28,7 @@ Imports:
     colorRamp2,
     cowplot (>= 0.9.4),
     data.table,
+    dplyr,
     ggplot2 (>= 3.1.1),
     GiottoUtils (>= 0.1.12),
     GiottoClass (>= 0.8.19),
@@ -35,12 +36,17 @@ Imports:
     igraph (>= 1.2.4.1),
     methods,
     plotly,
+    rlang,
     scales (>= 1.0.0),
     scattermore,
     stats,
     terra
 Suggests:
+    arrow,
     ComplexHeatmap (>= 1.20.0),
+    DBI,
+    duckdb,
+    fastplotR,
     ggalluvial,
     ggdendro,
     ggforce,
@@ -49,6 +55,8 @@ Suggests:
     ggsci,
     GiottoData,
     htmlwidgets,
+    jsonlite,
+    nanoarrow,
     networkD3,
     NineteenEightyR,
     nord,
@@ -63,6 +71,7 @@ Suggests:
     viridis,
     viridisLite,
     wesanderson,
+    wk,
     testthat (>= 3.0.0),
     knitr,
     rmarkdown
@@ -95,6 +104,9 @@ Collate:
     'plot_ridge.R'
     'plot_sankey.R'
     'plot_scatter.R'
+    'plot_spec.R'
+    'plot_spec_render.R'
+    'plot_spec_resolve.R'
     'plot_violin.R'
     'suite_reexports.R'
     'vis_spatial_gg.R'
