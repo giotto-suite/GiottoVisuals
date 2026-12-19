@@ -11,6 +11,9 @@ resolveSpec(
   feat_type = NULL,
   view = NULL,
   space = NULL,
+  ext = NULL,
+  xlim = NULL,
+  ylim = NULL,
   verbose = NULL
 )
 }
@@ -26,6 +29,14 @@ active ones are used.}
 
 \item{view, space}{optional names of a view and a space, applied to every
 lookup. See \code{\link[GiottoClass:spatValues]{GiottoClass::spatValues()}}.}
+
+\item{ext, xlim, ylim}{optional plot window for a spatial plot, in the
+plotted coordinates (after \code{space}). \code{ext} is anything \code{\link[terra:ext]{terra::ext()}}
+reads, \code{xlim} and \code{ylim} replace its x or y range; an axis left open
+spans the data. Cells are read when their centroid falls in the window
+widened by a margin (twice the largest polygon's equal-area radius), so
+outlines crossing the edge are drawn and clipped there; scale domains
+and legends cover only cells centred inside it.}
 
 \item{verbose}{be verbose}
 }
