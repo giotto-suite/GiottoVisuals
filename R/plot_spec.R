@@ -202,7 +202,7 @@ specLayer <- function(mark, ..., filter = NULL, background = NULL,
 #' @param type optional. `"quantitative"`, `"nominal"` or `"ordinal"`.
 #' Inferred from the values when not given.
 #' @param scale optional. A [specScale()].
-#' @param expression_values,spat_loc_name,spat_enr_name,poly_info,dim_reduction_to_use,dim_reduction_name,slot
+#' @param spat_unit,feat_type,expression_values,spat_loc_name,spat_enr_name,poly_info,dim_reduction_to_use,dim_reduction_name,slot
 #' where to look, as in [GiottoClass::svkey()].
 #' @export
 specField <- function(feats,
