@@ -12,6 +12,9 @@ renderSpec(
   feat_type = NULL,
   view = NULL,
   space = NULL,
+  ext = NULL,
+  xlim = NULL,
+  ylim = NULL,
   engine_param = list(),
   show_plot = NULL,
   return_plot = NULL,
@@ -32,6 +35,9 @@ renderSpec(
 See \code{\link[=resolveSpec]{resolveSpec()}}.}
 
 \item{view, space}{optional view and space names. See \code{\link[=resolveSpec]{resolveSpec()}}.}
+
+\item{ext, xlim, ylim}{optional plot window, in plotted coordinates. See
+\code{\link[=resolveSpec]{resolveSpec()}}. Outlines crossing its edge are clipped there.}
 
 \item{engine_param}{named list of engine options:
 \itemize{

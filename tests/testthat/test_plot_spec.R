@@ -526,3 +526,109 @@ test_that("a filter keeps the same rows in memory and in duckdb", {
     expect_identical(ids(dt, f), c("a", "c", "d"))
     expect_identical(ids(lazy, f), ids(dt, f))
 })
+
+
+# window ####
+
+test_that("a window reads the cells around it and spans the plot", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    s <- .spatial(color = "leiden_clus")
+    all <- .resolve(g, s)
+    r <- .resolve(g, s, xlim = c(4000, 5000), ylim = c(-4500, -3500))
+    expect_identical(r$window, c(4000, 5000, -4500, -3500))
+    expect_lt(.spec_count(r, r$layers[[1L]]), .spec_count(all, all$layers[[1L]]))
+    expect_identical(r$scales$x$domain, c(4000, 5000))
+    expect_identical(r$scales$y$domain, c(-4500, -3500))
+
+    # the legend lists what is centred in the window
+    xy <- merge(
+        data.table::as.data.table(spatValues(g, c("sdimx", "sdimy"),
+            verbose = FALSE)),
+        data.table::as.data.table(spatValues(g, "leiden_clus",
+            verbose = FALSE)),
+        by = "cell_ID")
+    inside <- xy[sdimx >= 4000 & sdimx <= 5000 &
+        sdimy >= -4500 & sdimy <= -3500]
+    expect_setequal(r$scales$color$domain,
+        as.character(unique(inside$leiden_clus)))
+    # with the colours they have unwindowed
+    expect_identical(r$scales$color$colors,
+        all$scales$color$colors[names(r$scales$color$colors)])
+
+    pp <- ggplot2::ggplot_build(renderSpec(r))$layout$panel_params[[1L]]
+    expect_equal(pp$x.range, c(4000, 5000))
+    expect_equal(pp$y.range, c(-4500, -3500))
+
+    expect_error(renderSpec(r, xlim = c(0, 1)), "already resolved")
+    expect_error(.resolve(g, s, xlim = c(5, 5)), "no area")
+})
+
+test_that("an open side of the window spans the data", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    r <- .resolve(g, .spatial(), xlim = c(4000, 5000))
+    xy <- spatValues(g, c("sdimx", "sdimy"), verbose = FALSE)
+    expect_equal(r$window[3:4], range(xy$sdimy))
+})
+
+test_that("outlines crossing the window edge are read and clipped", {
+    skip_if_no_mini()
+    skip_if_not_installed("wk")
+    g <- .vizgen()
+    ex <- as.vector(GiottoClass::ext(g, spat_unit = "aggregate"))
+    w <- c(mean(ex[1:2]) + c(-100, 100), mean(ex[3:4]) + c(-100, 100))
+    s <- plotSpec(coord = "fixed") + specLayer("polygon", color = "leiden_clus")
+    r <- .resolve(g, s, spat_unit = "aggregate", ext = w)
+
+    xy <- data.table::as.data.table(spatValues(g, c("sdimx", "sdimy"),
+        spat_unit = "aggregate", verbose = FALSE))
+    drawn <- xy[cell_ID %in% .spec_drawn(r, r$layers[[1L]])$cell_ID]
+    centred <- drawn$sdimx >= w[1] & drawn$sdimx <= w[2] &
+        drawn$sdimy >= w[3] & drawn$sdimy <= w[4]
+    # every cell centred inside, plus margin cells reaching in
+    expect_identical(sum(centred), nrow(xy[sdimx >= w[1] & sdimx <= w[2] &
+        sdimy >= w[3] & sdimy <= w[4]]))
+    expect_gt(sum(!centred), 0L)
+
+    b <- ggplot2::ggplot_build(renderSpec(r))
+    expect_lt(min(b$data[[1L]]$x), w[1])
+    expect_equal(b$layout$panel_params[[1L]]$x.range, w[1:2])
+})
+
+test_that("the window is in the plotted space", {
+    skip_if_no_mini()
+    g <- .vizgen()
+    g <- rescale(g, fx = 2, fy = 2, x0 = 0, y0 = 0, space = "x2")
+    ex <- as.vector(GiottoClass::ext(g, spat_unit = "aggregate"))
+    w <- c(mean(ex[1:2]) + c(-100, 100), mean(ex[3:4]) + c(-100, 100))
+    s <- plotSpec(coord = "fixed") + specLayer("polygon", color = "leiden_clus")
+    native <- .resolve(g, s, spat_unit = "aggregate", ext = w)
+    doubled <- .resolve(g, s, spat_unit = "aggregate", space = "x2",
+        ext = 2 * w)
+    expect_setequal(.spec_drawn(doubled, doubled$layers[[1L]])$cell_ID,
+        .spec_drawn(native, native$layers[[1L]])$cell_ID)
+})
+
+test_that("a window applies to what a view selected", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    g <- crop(g, c(3000, 4500, -6000, 0), view = "left")
+    s <- .spatial()
+    r <- .resolve(g, s, view = "left", xlim = c(4000, 5000))
+    x <- .spec_drawn(r, r$layers[[1L]])$sdimx
+    expect_true(all(x <= 4500))
+    expect_identical(giottoViews(g), "left")
+})
+
+test_that("Vega-Lite gets the window as the x/y domain, clipped", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    vl <- asVegaLite(.spatial(color = "leiden_clus"), g,
+        xlim = c(4000, 5000), ylim = c(-4500, -3500))
+    l <- vl$layer[[1L]]
+    expect_true(l$mark$clip)
+    expect_equal(as.numeric(l$encoding$x$scale$domain), c(4000, 5000))
+    expect_false(l$encoding$x$scale$nice)
+    expect_false(any(.spec_window_cols %in% names(vl$datasets[[1L]])))
+})
