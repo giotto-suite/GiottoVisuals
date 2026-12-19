@@ -81,7 +81,8 @@
 #'   rows are matched by ID because a view or filter changes their order.
 #'
 #' Points and polygons are drawn as filled shapes with a border: `color` (or
-#' `fill`) is the fill, `stroke` the border colour (default black) and
+#' `fill`) is the fill (default `"lightblue"`, as in `spatPlot2D()`),
+#' `stroke` the border colour (default black) and
 #' `strokeWidth` its width (default 0). A borderless filled shape can be
 #' drawn smaller than R's plain dot. `stroke` and `strokeWidth` apply to
 #' points and polygons only. A constant `shape` is one of `"circle"`,

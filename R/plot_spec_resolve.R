@@ -61,6 +61,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     # scope, most specific first: field > call > active. Unit names belong to
     # an object, so the spec carries none of its own.
     spec <- .spec_expand_background(spec)
+    spec <- .spec_default_fill(spec)
     spec <- .spec_settle_names(gobject, spec, spat_unit, feat_type, verbose)
 
     # 1. index every field use and assign it a dataset + column
@@ -321,6 +322,19 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
         out[[length(out) + 1L]] <- l
     }
     spec$layers <- out
+    spec
+}
+
+# A filled mark with no colour still draws: spatPlot2D()'s cell_color
+# default, set here so every engine gets the same one.
+.spec_default_fill <- function(spec) {
+    for (i in seq_along(spec$layers)) {
+        l <- spec$layers[[i]]
+        if (!l$mark %in% .spec_filled_marks) next
+        if (any(c("color", "fill") %in% names(l$encoding))) next
+        spec$layers[[i]]$encoding$color <- list(kind = "value",
+            value = "lightblue")
+    }
     spec
 }
 

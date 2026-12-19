@@ -142,7 +142,8 @@ rows are matched by ID because a view or filter changes their order.
 }
 
 Points and polygons are drawn as filled shapes with a border: \code{color} (or
-\code{fill}) is the fill, \code{stroke} the border colour (default black) and
+\code{fill}) is the fill (default \code{"lightblue"}, as in \code{spatPlot2D()}),
+\code{stroke} the border colour (default black) and
 \code{strokeWidth} its width (default 0). A borderless filled shape can be
 drawn smaller than R's plain dot. \code{stroke} and \code{strokeWidth} apply to
 points and polygons only. A constant \code{shape} is one of \code{"circle"},
