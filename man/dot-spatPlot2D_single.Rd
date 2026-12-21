@@ -13,8 +13,8 @@
   gimage = NULL,
   image_name = NULL,
   spat_loc_name = NULL,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   spat_enr_names = NULL,
   cell_color = NULL,
   color_as_factor = TRUE,
@@ -84,9 +84,9 @@
 
 \item{spat_loc_name}{name of spatial locations}
 
-\item{sdimx}{x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{y-axis dimension name (default = 'y_index')}
 
 \item{spat_enr_names}{character. names of spatial enrichment results
 to include}

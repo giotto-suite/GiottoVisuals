@@ -22,8 +22,8 @@
 #' @param gimage a giotto image
 #' @param image_name name of giotto image(s) to plot
 #' @param spat_loc_name name of spatial locations
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param show_cluster_center plot center of selected clusters
 #' @param show_center_label plot label of selected clusters
 #' @param center_point_size size of center points
@@ -51,8 +51,8 @@
         gimage = NULL,
         image_name = NULL,
         spat_loc_name = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spat_enr_names = NULL,
         cell_color = NULL,
         color_as_factor = TRUE,
@@ -459,8 +459,8 @@
 #' @param plot_method method to plot points. Either "ggplot" (default) or
 #' "scattermore" (rasterized and faster for large datasets)
 #' @param spat_loc_name name of spatial locations
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param gradient_midpoint midpoint for color gradient
 #' @param gradient_limits vector with lower and upper limits
 #' @param select_cell_groups select subset of cells/clusters based on
@@ -515,8 +515,8 @@ spatPlot2D <- function(
         group_by = NULL,
         group_by_subset = NULL,
         spat_loc_name = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spat_enr_names = NULL,
         cell_color = NULL,
         color_as_factor = TRUE,
@@ -896,8 +896,8 @@ spatPlot <- function(...) {
 #' @param image_name name of a giotto image
 #' @param largeImage_name name of a giottoLargeImage
 #' @param spat_loc_name name of spatial locations
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param line_color color of line within pie charts
 #' @param pie_scale amount to scale the pie size if there is no radius
 #' mapping exists
@@ -923,8 +923,8 @@ spatDeconvPlot <- function(
         image_name = NULL,
         largeImage_name = NULL,
         spat_loc_name = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         cell_color_code = NULL,
         line_color = NA,
         pie_scale = 0.35,
@@ -2085,8 +2085,8 @@ spatDimPlot2D <- function(
         dim_reduction_name = NULL,
         dim1_to_use = 1,
         dim2_to_use = 2,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spat_enr_names = NULL,
         cell_color = NULL,
         color_as_factor = TRUE,
@@ -2390,8 +2390,8 @@ spatDimPlot <- function(gobject, ...) {
 #' the default or "scattermore" for a faster rasterized option
 #' @param largeImage_name deprecated
 #' @param spat_loc_name name of spatial locations
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param spat_enr_names names of spatial enrichment results to include
 #' @param expression_values gene expression values to use
 #' @param feats features to show
@@ -2436,8 +2436,8 @@ spatFeatPlot2D_single <- function(
         image_name = NULL,
         largeImage_name = NULL,
         spat_loc_name = "raw",
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spat_enr_names = NULL,
         expression_values = c("normalized", "scaled", "custom"),
         feats,
@@ -2680,10 +2680,11 @@ spatFeatPlot2D_single <- function(
             if (!is.null(spatial_network) && isTRUE(show_network)) {
                 edge_alpha <- edge_alpha %null% 0.5
                 network_color <- network_color %null% "red"
-                xbegin <- paste0(sdimx, "_begin")
-                ybegin <- paste0(sdimy, "_begin")
-                xend <- paste0(sdimx, "_end")
-                yend <- paste0(sdimy, "_end")
+                # edge tables keep their own names: x_index -> sdimx_begin
+                xbegin <- paste0("sdim", substr(sdimx, 1L, 1L), "_begin")
+                ybegin <- paste0("sdim", substr(sdimy, 1L, 1L), "_begin")
+                xend <- paste0("sdim", substr(sdimx, 1L, 1L), "_end")
+                yend <- paste0("sdim", substr(sdimy, 1L, 1L), "_end")
                 pl <- pl + ggplot2::geom_segment(
                     data = spatial_network,
                     aes_string2(
@@ -2702,22 +2703,11 @@ spatFeatPlot2D_single <- function(
             if (!is.null(spatial_grid) && isTRUE(show_grid)) {
                 if (is.null(grid_color)) grid_color <- "black"
 
-                xmin <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimx
-                ), "_start")
-                ymin <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimy
-                ), "_start")
-                xmax <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimx
-                ), "_end")
-                ymax <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimy
-                ), "_end")
+                # grid tables keep their own names: x_index -> x_start
+                xmin <- paste0(substr(sdimx, 1L, 1L), "_start")
+                ymin <- paste0(substr(sdimy, 1L, 1L), "_start")
+                xmax <- paste0(substr(sdimx, 1L, 1L), "_end")
+                ymax <- paste0(substr(sdimy, 1L, 1L), "_end")
 
                 pl <- pl + ggplot2::geom_rect(
                     data = spatial_grid,
@@ -2855,10 +2845,11 @@ spatFeatPlot2D_single <- function(
                 if (is.null(network_color)) {
                     network_color <- "red"
                 }
-                xbegin <- paste0(sdimx, "_begin")
-                ybegin <- paste0(sdimy, "_begin")
-                xend <- paste0(sdimx, "_end")
-                yend <- paste0(sdimy, "_end")
+                # edge tables keep their own names: x_index -> sdimx_begin
+                xbegin <- paste0("sdim", substr(sdimx, 1L, 1L), "_begin")
+                ybegin <- paste0("sdim", substr(sdimy, 1L, 1L), "_begin")
+                xend <- paste0("sdim", substr(sdimx, 1L, 1L), "_end")
+                yend <- paste0("sdim", substr(sdimy, 1L, 1L), "_end")
                 pl <- pl + ggplot2::geom_segment(
                     data = spatial_network,
                     aes_string2(
@@ -2877,22 +2868,11 @@ spatFeatPlot2D_single <- function(
             if (!is.null(spatial_grid) & show_grid == TRUE) {
                 if (is.null(grid_color)) grid_color <- "black"
 
-                xmin <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimx
-                ), "_start")
-                ymin <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimy
-                ), "_start")
-                xmax <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimx
-                ), "_end")
-                ymax <- paste0(gsub(
-                    pattern = "sdim",
-                    replacement = "", x = sdimy
-                ), "_end")
+                # grid tables keep their own names: x_index -> x_start
+                xmin <- paste0(substr(sdimx, 1L, 1L), "_start")
+                ymin <- paste0(substr(sdimy, 1L, 1L), "_start")
+                xmax <- paste0(substr(sdimx, 1L, 1L), "_end")
+                ymax <- paste0(substr(sdimy, 1L, 1L), "_end")
 
                 pl <- pl + ggplot2::geom_rect(
                     data = spatial_grid,
@@ -2989,8 +2969,8 @@ spatFeatPlot2D_single <- function(
 #' "scattermore" (rasterized and faster for large datasets)
 #' @param largeImage_name deprecated
 #' @param spat_loc_name name of spatial locations
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param expression_values gene expression values to use
 #' @param feats features to show
 #' @param order order points according to feature expression
@@ -3033,8 +3013,8 @@ spatFeatPlot2D <- function(
         spat_loc_name = NULL,
         group_by = NULL,
         group_by_subset = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         expression_values = c("normalized", "scaled", "custom"),
         feats,
         order = TRUE,
@@ -3878,8 +3858,8 @@ dimFeatPlot2D <- function(
 #' edges
 #' @param scale_alpha_with_expression scale expression with ggplot alpha
 #' parameter
-#' @param sdimx spatial x-axis dimension name (default = 'sdimx')
-#' @param sdimy spatial y-axis dimension name (default = 'sdimy')
+#' @param sdimx spatial x-axis dimension name (default = 'x_index')
+#' @param sdimy spatial y-axis dimension name (default = 'y_index')
 #' @param show_spatial_grid show spatial grid
 #' @param grid_color color of spatial grid
 #' @param spatial_grid_name name of spatial grid to use
@@ -3932,8 +3912,8 @@ spatDimFeatPlot2D <- function(
         network_name = "sNN.pca",
         dim_edge_alpha = NULL,
         scale_alpha_with_expression = FALSE,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spatial_network_name = "Delaunay_network",
         spatial_network_color = NULL,
         show_spatial_grid = FALSE,
@@ -4130,8 +4110,8 @@ spatDimFeatPlot2D <- function(
 #' @inheritParams plot_spatenr_params
 #' @inheritParams plot_image_params
 #' @inheritParams plot_spatnet_params
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param cell_annotation_values numeric cell annotation columns
 #' @param show_network show underlying spatial network
 #' @param network_color color of spatial network
@@ -4161,8 +4141,8 @@ spatCellPlot2D <- function(
         gimage = NULL,
         image_name = NULL,
         largeImage_name = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         spat_enr_names = NULL,
         cell_annotation_values = NULL,
         cell_color_gradient = NULL,
@@ -4665,8 +4645,8 @@ spatDimCellPlot2D <- function(
         dim_reduction_name = "umap",
         dim1_to_use = 1,
         dim2_to_use = 2,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
+        sdimx = "x_index",
+        sdimy = "y_index",
         cell_color_gradient = NULL,
         gradient_midpoint = NULL,
         gradient_style = c("divergent", "sequential"),

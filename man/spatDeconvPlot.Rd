@@ -14,8 +14,8 @@ spatDeconvPlot(
   image_name = NULL,
   largeImage_name = NULL,
   spat_loc_name = NULL,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   cell_color_code = NULL,
   line_color = NA,
   pie_scale = 0.35,
@@ -56,9 +56,9 @@ spatDeconvPlot(
 
 \item{spat_loc_name}{name of spatial locations}
 
-\item{sdimx}{x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{y-axis dimension name (default = 'y_index')}
 
 \item{cell_color_code}{character. discrete colors to use. palette to use or
 named vector of colors}

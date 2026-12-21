@@ -1,3 +1,8 @@
+# GiottoVisuals 0.2.17 (in development)
+
+## breaking changes
+- spatial plots read spatial locations from the `x_index` / `y_index` / `z_index` columns of GiottoClass >= 0.9.1. The `sdimx` / `sdimy` / `sdimz` arguments keep their names and now default to those columns, so a column passed to them must use the new spelling.
+
 # GiottoVisuals 0.2.16 (in development)
 
 ## breaking changes

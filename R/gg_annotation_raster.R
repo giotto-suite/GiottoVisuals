@@ -163,8 +163,8 @@ setMethod(
 # ggplot2 can use to determine bounds of placement
 .ext_to_dummy_df <- function(x) {
     data.frame(
-        sdimx = x[][c(1, 2)],
-        sdimy = x[][c(3, 4)],
+        x_index = x[][c(1, 2)],
+        y_index = x[][c(3, 4)],
         row.names = NULL
     )
 }
@@ -173,13 +173,13 @@ setMethod(
 # coercible. Returns ggobject with geom_blank assigned
 .gg_geom_blank <- function(ggobj, e) {
     # NSE vars
-    sdimx <- sdimy <- NULL
+    x_index <- y_index <- NULL
 
     # create minimal dummy value data.frame of spatial locations that cover
     # the spatial region to plot
     bounds_dt <- .ext_to_dummy_df(e)
     # assign region to plot
-    ggobj <- ggobj + geom_blank(data = bounds_dt, aes(sdimx, sdimy))
+    ggobj <- ggobj + geom_blank(data = bounds_dt, aes(x_index, y_index))
     return(ggobj)
 }
 

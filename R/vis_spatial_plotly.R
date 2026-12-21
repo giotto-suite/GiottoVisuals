@@ -1162,8 +1162,8 @@ plotPCA_3D <- function(
                     mode = "markers",
                     data = cell_locations_metadata_other,
                     name = "unselected cells",
-                    x = ~sdimx,
-                    y = ~sdimy,
+                    x = ~x_index,
+                    y = ~y_index,
                     marker = list(
                         size = other_point_size,
                         color = other_cell_color
@@ -1191,8 +1191,8 @@ plotPCA_3D <- function(
                 mode = "markers",
                 data = cell_locations_metadata_other,
                 name = "unselected cells",
-                x = ~sdimx,
-                y = ~sdimy,
+                x = ~x_index,
+                y = ~y_index,
                 marker = list(
                     size = other_point_size,
                     color = other_cell_color
@@ -1461,8 +1461,8 @@ plotPCA_3D <- function(
 
 
 #' @rdname spatPlot
-#' @param sdimz z-axis dimension name (default = 'sdimy'). Can be set to `NULL`
-#' to force 2D plotting with {plotly}
+#' @param sdimz z-axis dimension name (default = 'z_index'). Can be set
+#' to `NULL` to force 2D plotting with {plotly}
 #' @param grid_alpha opacity of spatial grid
 #' @param axis_scale the way to scale the axis
 #' @param custom_ratio customize the scale of the plot
@@ -1474,9 +1474,9 @@ spatPlot3D <- function(
         gobject,
         spat_unit = NULL,
         feat_type = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
-        sdimz = "sdimz",
+        sdimx = "x_index",
+        sdimy = "y_index",
+        sdimz = "z_index",
         spat_enr_names = NULL,
         point_size = 3,
         point_alpha = 1,
@@ -1705,9 +1705,9 @@ spatDimPlot3D <- function(
         dim2_to_use = 2,
         dim3_to_use = 3,
         spat_loc_name = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
-        sdimz = "sdimz",
+        sdimx = "x_index",
+        sdimy = "y_index",
+        sdimz = "z_index",
         spat_enr_names = NULL,
         show_NN_network = FALSE,
         nn_network_to_use = "sNN",
@@ -2278,8 +2278,8 @@ spatDimPlot3D <- function(
     if (is.null(sdimx) | is.null(sdimy)) {
         # cat('first and second dimension need to be defined, default is
         # first 2 \n')
-        sdimx <- "sdimx"
-        sdimy <- "sdimy"
+        sdimx <- "x_index"
+        sdimy <- "y_index"
     }
 
     ## 2D plot ##
@@ -2435,9 +2435,9 @@ spatDimPlot3D <- function(
             spl <- spl %>%
                 plotly::add_trace(
                     type = "scatter3d", mode = "markers",
-                    x = annotated_DT_selected$sdimx,
-                    y = annotated_DT_selected$sdimy,
-                    z = annotated_DT_selected$sdimz,
+                    x = annotated_DT_selected$x_index,
+                    y = annotated_DT_selected$y_index,
+                    z = annotated_DT_selected$z_index,
                     color = "lightblue",
                     colors = "lightblue",
                     # legendgroup = annotated_DT_selected[[cell_color]],
@@ -2869,7 +2869,7 @@ spatFeatPlot3D <- function(
     axis_scale <- match.arg(axis_scale, c("cube", "real", "custom"))
 
     ratio <- plotly_axis_scale_3D(cell_locations_metadata_genes,
-        sdimx = "sdimx", sdimy = "sdimy", sdimz = "sdimz",
+        sdimx = "x_index", sdimy = "y_index", sdimz = "z_index",
         mode = axis_scale, custom_ratio = custom_ratio
     )
 
@@ -2910,7 +2910,7 @@ spatFeatPlot3D <- function(
             plotly::add_trace(
                 data = cell_locations_metadata_genes,
                 type = "scatter3d", mode = "markers",
-                x = ~sdimx, y = ~sdimy, z = ~sdimz,
+                x = ~x_index, y = ~y_index, z = ~z_index,
                 marker = list(size = point_size),
                 color = cell_locations_metadata_genes[[gene]],
                 colors = c(
@@ -2924,7 +2924,7 @@ spatFeatPlot3D <- function(
                 name = "unselected cells",
                 data = cell_locations_metadata_other,
                 type = "scatter3d", mode = "markers",
-                x = ~sdimx, y = ~sdimy, z = ~sdimz,
+                x = ~x_index, y = ~y_index, z = ~z_index,
                 marker = list(size = other_point_size, color = other_cell_color)
             )
         }
@@ -3638,9 +3638,9 @@ spatDimFeatPlot3D <- function(
         dim1_to_use = 1,
         dim2_to_use = 2,
         dim3_to_use = NULL,
-        sdimx = "sdimx",
-        sdimy = "sdimy",
-        sdimz = "sdimz",
+        sdimx = "x_index",
+        sdimy = "y_index",
+        sdimz = "z_index",
         genes,
         cluster_column = NULL,
         select_cell_groups = NULL,
@@ -4009,8 +4009,8 @@ spatDimFeatPlot3D <- function(
     if (is.null(sdimx) | is.null(sdimy)) {
         # cat('first and second dimenion need to be defined,
         # default is first 2 \n')
-        sdimx <- "sdimx"
-        sdimy <- "sdimy"
+        sdimx <- "x_index"
+        sdimy <- "y_index"
     }
 
     # 2D plot

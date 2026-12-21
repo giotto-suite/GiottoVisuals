@@ -14,8 +14,8 @@ spatFeatPlot2D_single(
   image_name = NULL,
   largeImage_name = NULL,
   spat_loc_name = "raw",
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   spat_enr_names = NULL,
   expression_values = c("normalized", "scaled", "custom"),
   feats,
@@ -83,9 +83,9 @@ the default or "scattermore" for a faster rasterized option}
 
 \item{spat_loc_name}{name of spatial locations}
 
-\item{sdimx}{x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{y-axis dimension name (default = 'y_index')}
 
 \item{spat_enr_names}{names of spatial enrichment results to include}
 

@@ -399,9 +399,9 @@ giotto_point_3d <- function(pl,
     trace_params <- trace_params_other <- list(
         type = "scatter3d",
         mode = "markers",
-        x = ~sdimx,
-        y = ~sdimy,
-        z = ~sdimz
+        x = ~x_index,
+        y = ~y_index,
+        z = ~z_index
     )
     trace_params$colors <- "lightblue" # default with `cell_color` = NULL
     trace_params$opacity <- point_alpha

@@ -16,8 +16,8 @@ spatFeatPlot2D(
   spat_loc_name = NULL,
   group_by = NULL,
   group_by_subset = NULL,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   expression_values = c("normalized", "scaled", "custom"),
   feats,
   order = TRUE,
@@ -89,9 +89,9 @@ annotation column}
 
 \item{group_by_subset}{character. subset the group_by factor column}
 
-\item{sdimx}{x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{y-axis dimension name (default = 'y_index')}
 
 \item{expression_values}{gene expression values to use}
 
