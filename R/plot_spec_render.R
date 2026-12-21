@@ -410,9 +410,12 @@ renderSpec <- function(spec,
     tr <- .spec_gg_transform[[s$transform]]
     if (ch %in% .spec_color_channels) {
         if (s$type == "quantitative") {
+            # a value past the domain takes the end colour, not the NA grey:
+            # a given domain (or a window's) is a colour range, not a filter
             return(ggplot2::scale_colour_gradientn(
                 colours = s$colors, limits = s$domain, transform = tr,
-                values = .spec_gg_mid_values(s), aesthetics = aesthetics
+                values = .spec_gg_mid_values(s), aesthetics = aesthetics,
+                oob = scales::squish
             ))
         }
         return(ggplot2::scale_colour_manual(
@@ -655,6 +658,7 @@ renderSpec <- function(spec,
             sc$domain <- I(s$domain)
             sc$range <- I(unname(s$colors))
             if (!is.null(s$midpoint)) sc$domainMid <- s$midpoint
+            sc$clamp <- TRUE
         } else {
             sc$domain <- I(s$domain)
             sc$range <- I(unname(s$colors))
@@ -926,6 +930,6 @@ print.vegaliteSpec <- function(x, ...) {
         symlog = function(x) asinh(x / 2)
     )
     u <- scales::rescale(tf(v), from = tf(s$domain))
-    u[u < 0 | u > 1] <- NA
+    u <- pmin(pmax(u, 0), 1)
     scales::gradient_n_pal(s$colors, values = .spec_gg_mid_values(s))(u)
 }

@@ -322,6 +322,22 @@ test_that("two channels landing on one ggplot scale is an error", {
     expect_error(renderSpec(.resolve(g, s)), "through one `colour` scale")
 })
 
+test_that("values past a gradient's domain take its end colours", {
+    skip_if_no_mini()
+    g <- .spec_mini()
+    v <- spatValues(g, "Gna12", verbose = FALSE)$Gna12
+    dom <- stats::quantile(v, c(0.25, 0.75), names = FALSE)
+    r <- .resolve(g, .spatial(color = specField("Gna12",
+        scale = specScale(domain = dom))))
+    b <- ggplot2::ggplot_build(renderSpec(r))$data[[1L]]
+    expect_false(anyNA(b$fill))
+    ends <- r$scales$color$colors[c(1L, length(r$scales$color$colors))]
+    expect_setequal(toupper(substr(b$fill[v <= dom[[1L]]], 1L, 7L)),
+        toupper(substr(ends[[1L]], 1L, 7L)))
+    enc <- asVegaLite(r)$layer[[1L]]$encoding
+    expect_true(enc$color$scale$clamp)
+})
+
 test_that("ggplot and Vega-Lite get the same colours", {
     skip_if_no_mini()
     g <- .spec_mini()
