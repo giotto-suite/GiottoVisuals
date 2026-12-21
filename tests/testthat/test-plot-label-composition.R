@@ -6,8 +6,8 @@
         rand.x = function(n) as.double(rpois(n, 4L) + 1L))
     rownames(m) <- paste0("g", seq_len(10L))
     colnames(m) <- paste0("c", seq_len(n_cells))
-    locs <- data.frame(sdimx = stats::runif(n_cells, 0, 100),
-        sdimy = stats::runif(n_cells, 0, 100), cell_ID = colnames(m))
+    locs <- data.frame(x_index = stats::runif(n_cells, 0, 100),
+        y_index = stats::runif(n_cells, 0, 100), cell_ID = colnames(m))
     g <- GiottoClass::createGiottoObject(expression = m,
         spatial_locs = locs, verbose = FALSE)
     # group a: 30 x, 10 y; group b: 10 x, 30 y; group c: 20 x, 20 y

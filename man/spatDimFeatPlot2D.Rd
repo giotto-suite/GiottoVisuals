@@ -32,8 +32,8 @@ spatDimFeatPlot2D(
   network_name = "sNN.pca",
   dim_edge_alpha = NULL,
   scale_alpha_with_expression = FALSE,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   spatial_network_name = "Delaunay_network",
   spatial_network_color = NULL,
   show_spatial_grid = FALSE,
@@ -130,9 +130,9 @@ edges}
 \item{scale_alpha_with_expression}{scale expression with ggplot alpha
 parameter}
 
-\item{sdimx}{spatial x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{spatial x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{spatial y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{spatial y-axis dimension name (default = 'y_index')}
 
 \item{spatial_network_name}{name of spatial network to use}
 

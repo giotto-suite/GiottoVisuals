@@ -6,8 +6,8 @@ test_that("scatterpie layer selects cell types by name, not position", {
         cell_ID = c("c1", "c2", "c3")
     )
     locs <- data.table::data.table(
-        sdimx = c(1, 2, 3),
-        sdimy = c(1, 2, 3),
+        x_index = c(1, 2, 3),
+        y_index = c(1, 2, 3),
         cell_ID = c("c1", "c2", "c3")
     )
     expect_no_error({

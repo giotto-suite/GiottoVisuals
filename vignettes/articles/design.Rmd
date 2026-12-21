@@ -82,7 +82,7 @@ Passing a location parameter (`expression_values`, `spat_enr_name`,
 relaxes the all-or-nothing match into a partial match with a message.
 
 The consequence for plot functions is that `cell_color = "leiden_clus"`,
-`cell_color = "Gfap"` and `cell_color = "sdimx"` are all one call with no
+`cell_color = "Gfap"` and `cell_color = "x_index"` are all one call with no
 branch at the call site. Feature-value collection in `spatFeatPlot2D_single()`,
 `dimFeatPlot2D()`, the 3D variants, `violinPlot()`, `dotPlot()` and
 `plotRidge()` all route this way.

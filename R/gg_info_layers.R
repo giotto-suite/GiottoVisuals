@@ -15,8 +15,8 @@
 #' @description create ggplot point layer for spatial coordinates
 #' @param ggobject ggplot object
 #' @inheritParams plot_params
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param cell_locations_metadata_selected annotated location from
 #' selected cells
 #' @param cell_locations_metadata_other annotated location from
@@ -63,9 +63,9 @@ plot_spat_point_layer_ggplot <- function(
         warning(wrap_txt("plot_method = ggplot,
                         but spatial dimensions for sdimx and/or sdimy
                         are not specified. It will default to the
-                        'sdimx' and 'sdimy' "))
-        sdimx <- "sdimx"
-        sdimy <- "sdimy"
+                        'x_index' and 'y_index' "))
+        sdimx <- "x_index"
+        sdimy <- "y_index"
     }
 
     plot_method <- match.arg(plot_method, c("ggplot", "scattermore"))
@@ -228,8 +228,8 @@ plot_spat_point_layer_ggplot <- function(
                 if (isTRUE(show_cluster_center) || isTRUE(show_center_label)) {
                     annotated_DT_centers <-
                         cell_locations_metadata_selected[, .(
-                            center_1 = stats::median(get("sdimx")),
-                            center_2 = stats::median(get("sdimy"))
+                            center_1 = stats::median(get("x_index")),
+                            center_2 = stats::median(get("y_index"))
                         ), by = cell_color]
                     factor_center_data <-
                         factor(annotated_DT_centers[[cell_color]])
@@ -323,8 +323,8 @@ plot_spat_point_layer_ggplot <- function(
 #' @description create ggplot point layer for spatial coordinates without
 #' borders
 #' @param ggobject ggplot object
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param cell_locations_metadata_selected annotated location from selected
 #' cells
 #' @param cell_locations_metadata_other annotated location from non-selected
@@ -367,9 +367,9 @@ plot_spat_point_layer_ggplot_noFILL <- function(
     if (is.null(sdimx) || is.null(sdimy)) {
         warning(wrap_txt("plot_method = ggplot, but spatial dimensions
                         for sdimx and/or sdimy are not specified.
-                        It will default to the 'sdimx' and 'sdimy'"))
-        sdimx <- "sdimx"
-        sdimy <- "sdimy"
+                        It will default to the 'x_index' and 'y_index'"))
+        sdimx <- "x_index"
+        sdimy <- "y_index"
     }
 
     plot_method <- match.arg(plot_method, c("ggplot", "scattermore"))
@@ -524,8 +524,8 @@ plot_spat_point_layer_ggplot_noFILL <- function(
                 if (isTRUE(show_cluster_center) || isTRUE(show_center_label)) {
                     annotated_DT_centers <-
                         cell_locations_metadata_selected[, .(
-                            center_1 = stats::median(get("sdimx")),
-                            center_2 = stats::median(get("sdimy"))
+                            center_1 = stats::median(get("x_index")),
+                            center_2 = stats::median(get("y_index"))
                         ), by = cell_color]
                     factor_center_data <-
                         factor(annotated_DT_centers[[cell_color]])
@@ -619,8 +619,8 @@ plot_spat_point_layer_ggplot_noFILL <- function(
 #' @description creat ggplot point layer for spatial coordinates without borders
 #' @param ggobject ggplot object
 #' @inheritParams plot_params
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param cell_locations_metadata_selected annotated location from
 #' selected cells
 #' @param cell_locations_metadata_other annotated location from
@@ -668,9 +668,9 @@ plot_spat_voronoi_layer_ggplot <- function(
     if (is.null(sdimx) | is.null(sdimy)) {
         warning("plot_method = ggplot, but spatial dimensions for sdimx
                 and/or sdimy are not specified. \n
-                It will default to the 'sdimx' and 'sdimy' ")
-        sdimx <- "sdimx"
-        sdimy <- "sdimy"
+                It will default to the 'x_index' and 'y_index' ")
+        sdimx <- "x_index"
+        sdimy <- "y_index"
     }
 
     ## ggplot object
@@ -682,7 +682,7 @@ plot_spat_voronoi_layer_ggplot <- function(
     # vignettes/articles/design.Rmd
 
     # data.table variables
-    temp_color <- NULL
+    temp_color <- x_index <- y_index <- NULL
 
     # cell color default
     if (is.null(cell_color)) {
@@ -705,8 +705,8 @@ plot_spat_voronoi_layer_ggplot <- function(
         pl <- pl + ggforce::geom_voronoi_tile(
             data = combn_cell_locations_metadata,
             aes(
-                x = sdimx,
-                y = sdimy,
+                x = x_index,
+                y = y_index,
                 group = -1L,
                 fill = as.factor(temp_color)
             ),
@@ -752,7 +752,7 @@ plot_spat_voronoi_layer_ggplot <- function(
 
             pl <- pl + ggforce::geom_voronoi_tile(
                 data = combn_cell_locations_metadata,
-                aes(x = sdimx, y = sdimy, group = -1L, fill = temp_color),
+                aes(x = x_index, y = y_index, group = -1L, fill = temp_color),
                 colour = vor_border_color, max.radius = vor_max_radius,
                 show.legend = show_legend,
                 alpha = vor_alpha
@@ -809,7 +809,7 @@ plot_spat_voronoi_layer_ggplot <- function(
 
             pl <- pl + ggforce::geom_voronoi_tile(
                 data = combn_cell_locations_metadata,
-                aes(x = sdimx, y = sdimy, group = -1L, fill = temp_color),
+                aes(x = x_index, y = y_index, group = -1L, fill = temp_color),
                 colour = vor_border_color,
                 max.radius = vor_max_radius,
                 show.legend = show_legend,
@@ -848,7 +848,7 @@ plot_spat_voronoi_layer_ggplot <- function(
 
             pl <- pl + ggforce::geom_voronoi_tile(
                 data = combn_cell_locations_metadata,
-                aes(x = sdimx, y = sdimy, group = -1L, fill = temp_color),
+                aes(x = x_index, y = y_index, group = -1L, fill = temp_color),
                 colour = vor_border_color,
                 max.radius = vor_max_radius,
                 show.legend = show_legend,
@@ -908,7 +908,9 @@ plot_spat_voronoi_layer_ggplot <- function(
 
                 pl <- pl + ggforce::geom_voronoi_tile(
                     data = combn_cell_locations_metadata,
-                    aes(x = sdimx, y = sdimy, group = -1L, fill = temp_color),
+                    aes(
+                        x = x_index, y = y_index, group = -1L, fill = temp_color
+                    ),
                     colour = vor_border_color,
                     max.radius = vor_max_radius,
                     show.legend = show_legend,
@@ -949,8 +951,8 @@ plot_spat_voronoi_layer_ggplot <- function(
                 if (show_cluster_center == TRUE || show_center_label == TRUE) {
                     annotated_DT_centers <-
                         cell_locations_metadata_selected[, .(
-                            center_1 = stats::median(get("sdimx")),
-                            center_2 = stats::median(get("sdimy"))
+                            center_1 = stats::median(get("x_index")),
+                            center_2 = stats::median(get("y_index"))
                         ), by = cell_color]
                     factor_center_data <- factor(
                         annotated_DT_centers[[cell_color]]
@@ -970,7 +972,9 @@ plot_spat_voronoi_layer_ggplot <- function(
 
                 pl <- pl + ggforce::geom_voronoi_tile(
                     data = combn_cell_locations_metadata,
-                    aes(x = sdimx, y = sdimy, group = -1L, fill = temp_color),
+                    aes(
+                        x = x_index, y = y_index, group = -1L, fill = temp_color
+                    ),
                     colour = vor_border_color,
                     max.radius = vor_max_radius,
                     show.legend = show_legend,
@@ -1481,8 +1485,8 @@ plot_spat_image_layer_ggplot <- function(gg_obj,
 #' @name plot_spat_scatterpie_layer_ggplot
 #' @description create scatterpie in ggplot
 #' @param ggobject ggplot object
-#' @param sdimx x-axis dimension name (default = 'sdimx')
-#' @param sdimy y-axis dimension name (default = 'sdimy')
+#' @param sdimx x-axis dimension name (default = 'x_index')
+#' @param sdimy y-axis dimension name (default = 'y_index')
 #' @param spatial_locations spatial locations
 #' @param spatial_enrichment spatial enrichment results
 #' @param pie_scale amount to scale the pie size if there is no radius mapping
@@ -1494,8 +1498,8 @@ plot_spat_image_layer_ggplot <- function(gg_obj,
 #' @noRd
 plot_spat_scatterpie_layer_ggplot <- function(ggobject,
     instrs = NULL,
-    sdimx = "sdimx",
-    sdimy = "sdimy",
+    sdimx = "x_index",
+    sdimy = "y_index",
     spatial_locations = NULL,
     spatial_enrichment = NULL,
     pie_scale = 0.35,

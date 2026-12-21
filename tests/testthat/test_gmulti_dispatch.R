@@ -200,8 +200,8 @@ test_that("an unknown space name errors rather than plotting everything", {
         colnames(m) <- paste0("c", seq_len(n))
         GiottoClass::createGiottoObject(
             expression = m,
-            spatial_locs = data.frame(sdimx = stats::runif(n),
-                sdimy = stats::runif(n), cell_ID = colnames(m)),
+            spatial_locs = data.frame(x_index = stats::runif(n),
+                y_index = stats::runif(n), cell_ID = colnames(m)),
             verbose = FALSE)
     }
     GiottoClass::createGiottoMulti(
@@ -236,7 +236,7 @@ test_that("a space reaches the panel, not just the panel set", {
         return_plot = TRUE, save_plot = FALSE)
 
     drawn <- p$layers[[1L]]$data
-    expect_equal(sort(drawn$sdimx), sort(native$sdimx + 100))
+    expect_equal(sort(drawn$x_index), sort(native$x_index + 100))
 })
 
 

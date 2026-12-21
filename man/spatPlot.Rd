@@ -18,8 +18,8 @@ spatPlot2D(
   group_by = NULL,
   group_by_subset = NULL,
   spat_loc_name = NULL,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
+  sdimx = "x_index",
+  sdimy = "y_index",
   spat_enr_names = NULL,
   cell_color = NULL,
   color_as_factor = TRUE,
@@ -86,9 +86,9 @@ spatPlot3D(
   gobject,
   spat_unit = NULL,
   feat_type = NULL,
-  sdimx = "sdimx",
-  sdimy = "sdimy",
-  sdimz = "sdimz",
+  sdimx = "x_index",
+  sdimy = "y_index",
+  sdimz = "z_index",
   spat_enr_names = NULL,
   point_size = 3,
   point_alpha = 1,
@@ -152,9 +152,9 @@ annotation column}
 
 \item{spat_loc_name}{name of spatial locations}
 
-\item{sdimx}{x-axis dimension name (default = 'sdimx')}
+\item{sdimx}{x-axis dimension name (default = 'x_index')}
 
-\item{sdimy}{y-axis dimension name (default = 'sdimy')}
+\item{sdimy}{y-axis dimension name (default = 'y_index')}
 
 \item{spat_enr_names}{character. names of spatial enrichment results
 to include}
@@ -297,8 +297,8 @@ default. Ignored for a plain \code{giotto}.}
 
 \item{\dots}{spatPLot(...) passes to spatPlot2D}
 
-\item{sdimz}{z-axis dimension name (default = 'sdimy'). Can be set to \code{NULL}
-to force 2D plotting with {plotly}}
+\item{sdimz}{z-axis dimension name (default = 'z_index'). Can be set
+to \code{NULL} to force 2D plotting with {plotly}}
 
 \item{other_cell_alpha}{(0 to 1) alpha for not selected cells}
 
