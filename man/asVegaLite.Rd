@@ -11,6 +11,9 @@ asVegaLite(
   feat_type = NULL,
   view = NULL,
   space = NULL,
+  ext = NULL,
+  xlim = NULL,
+  ylim = NULL,
   data = c("inline", "files", "none"),
   file = NULL,
   width = 400,
@@ -23,7 +26,7 @@ asVegaLite(
 
 \item{gobject}{giotto object. Not needed when \code{spec} is a \code{resolvedSpec}.}
 
-\item{spat_unit, feat_type, view, space}{see \code{\link[=resolveSpec]{resolveSpec()}}}
+\item{spat_unit, feat_type, view, space, ext, xlim, ylim}{see \code{\link[=resolveSpec]{resolveSpec()}}}
 
 \item{data}{where the data goes: \code{"inline"} in the spec, \code{"files"} as
 JSON files beside \code{file} (referenced by relative URL), or \code{"none"}
