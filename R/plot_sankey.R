@@ -809,7 +809,7 @@ setMethod(
         # take the poly_ID cols only from each gpoly
         # then perform intersect
         # finally, pass to sankeyPlot
-        terra::intersect(x[, 1][], y[, 1][])[, seq_len(2)] %>%
+        terra::intersect(as.terra(x[, 1]), as.terra(y[, 1]))[, seq_len(2)] %>%
             terra::values() %>%
             data.table::setDT() %>%
             data.table::setnames(new = c("a_ID", "b_ID")) %>%

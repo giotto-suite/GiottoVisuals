@@ -3,6 +3,9 @@
 ## breaking changes
 - spatial plots read spatial locations from the `x_index` / `y_index` / `z_index` columns of GiottoClass >= 0.9.1. The `sdimx` / `sdimy` / `sdimz` arguments keep their names and now default to those columns, so a column passed to them must use the new spelling.
 
+## bug fixes
+- `sankeyPlot()` on two `giottoPolygon`s works again with GiottoClass >= 0.9.2, where a polygon's `[]` returns its geometry table instead of a `SpatVector`.
+
 # GiottoVisuals 0.2.16 (in development)
 
 ## breaking changes
