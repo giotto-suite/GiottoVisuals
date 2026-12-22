@@ -300,8 +300,8 @@ which appear routinely as spatial-enrichment and cluster column names.
 This is a **pixel** budget, not a row budget. It reduces the resolution the
 points are rasterized into; it does not reduce the number of rows fetched, and
 it only applies once the caller has already selected a scattermore method.
-There is currently no row-count guard anywhere in the data path — see
-[Planned Work](#planned-work).
+The plot functions have no row-count guard — see [Planned Work](#planned-work).
+`renderSpec()`'s ggplot engine has one (see [Plot Spec](#plot-spec)).
 
 Image resolution has a separate budget: `auto_image_resample()` uses
 `giotto.plot_img_max_sample` (default `5e5`) and `terra::window()` to avoid
@@ -388,6 +388,129 @@ not an artifact: nothing is persisted under a name that would later read as
 covering more than it does, and the scope is visible in the call that produced
 the figure. So the constraint is applied only where the frame itself makes an
 outside sample meaningless.
+
+## Plot Spec {#plot-spec}
+
+`plotSpec()` describes a plot without drawing it, and separates the three steps
+that entry functions interleave (see [Package Layers](#package-layers)):
+
+```
+plotSpec() + specLayer(...)          what to draw: marks, channels, scales
+    -> resolveSpec(spec, gobject)    fetch + prepare, engine-independent
+    -> renderSpec(spec, gobject,     an engine's adapter shapes the result
+           engine = )                for that engine and draws it
+asVegaLite(spec, gobject)            the resolved spec as Vega-Lite (export)
+```
+
+`renderSpec()` = a check that the engine can draw the spec's marks (before
+anything is fetched) + `resolveSpec()` + the engine's adapter. Its engines are
+the ones that draw; the spec as Vega-Lite is an export (`asVegaLite()`), and
+the data a spec draws is `resolveSpec()$data`, so neither is an engine.
+
+**The spec holds references, never data or a gobject.** Each channel is a
+*field* (a name plus its svkey location), a *constant*, or a *supplied
+vector* keyed by cell ID. Fields and constants are plain values, so a spec can
+be written out and resolved later against another object, view or space. A
+supplied vector is the one thing that breaks this, and is accepted for
+convenience. Unit names stay out of the spec for the same reason: a plot-wide
+`spat_unit` / `feat_type` belongs to the object, so it is a `resolveSpec()` /
+`renderSpec()` argument, not part of the spec. A field may still name its own,
+since "these layers come from different units" is structure, not object
+naming. Order: field > call > active.
+
+**Bare names are fields, as in `aes()`.** `specLayer()` captures channels with
+`rlang::enquos()`: a bare name is recorded as a field and never evaluated, so
+a session variable of that name cannot leak in. `!!` injects a variable's
+value (a supplied vector, a `specField()`); other expressions are evaluated
+where they were written. `gg_param()` drew the same line (a name is a mapping,
+anything else a constant) but left building the names to the caller.
+
+**The vocabulary is Vega-Lite's** — marks, channels (`color`, `opacity`,
+`text`), field types (`quantitative` / `nominal` / `ordinal`), scale types
+(`linear` / `log` / `sqrt` / `symlog`) and field predicates for `filter`.
+Translating to Vega-Lite is then mechanical, and ggplot maps onto it about as
+directly. New marks or channels should take the Vega-Lite name.
+
+**Everything an engine needs is decided in `resolveSpec()`**, before an engine
+is chosen: one `spatValues(svkey = list(...))` call per spat_unit/feat_type,
+field types, scale domains and colours. Engines only translate, which is what
+keeps ggplot and Vega-Lite output in agreement (the tests compare colours).
+Colours come from the same palette options as the rest of the package
+([Palette defaults](#palette-defaults)).
+
+**Resolving reads what it decides from, not the rows.** `spatValues()`
+returns a `data.table` for an object held in memory and a lazy query for a
+backed one (`giotto.plot_carrier`, DuckDB by default; see GiottoClass
+adr/0018). Resolve runs dplyr verbs that work the same on either: a zero-row
+read for column types, distinct values for categories, `min` / `max` for
+continuous domains, and each layer's filter as a `filter()` that runs where
+the table is. The spec names its columns and renames what `spatValues()`
+returns to them. Rows are read by an engine's adapter, after counting them
+(the ggplot raster switch counts first). Building this on the lazy path now,
+while most of a backed object's values are still held in memory, means the
+same code serves once they are not.
+
+**Polygons are a `geom` channel.** A `"polygon"` layer's outline is the value
+`"geom"` of polygon info, defaulting to the polygons named after the layer's
+spatial unit, and read as WKB. The ggplot adapter turns WKB into vertices
+with wk (`wk_coords()`: one group per polygon part, one subgroup per ring, so
+holes stay holes); measured on 500k 24-vertex polygons, 0.23 s against 1.2 s
+back through terra. Vega-Lite gets a `geoshape` over the WKB, declared in
+`usermeta.giotto`, which a stock Vega-Lite viewer does not draw.
+
+**Numeric cell metadata with few integer values is read as nominal**, because
+cluster labels are stored as numbers. This applies only to cell metadata: raw
+counts are integer-valued with few levels too. Which slot a name came from
+follows `spatValues()`'s search order (expression first). The choice is
+reported each time and `specField(type = )` overrides it.
+
+**Points are always filled shapes with a border** (ggplot shapes 21-25):
+`color` is the fill, `stroke` the border (default black), `strokeWidth` its
+width (default 0). A borderless filled shape draws smaller than R's plain
+dot, which dense spatial plots need, so this holds even with no stroke. The
+same defaults are written out for Vega-Lite (`point` mark, `filled: true`).
+Shapes are limited to the five that take both a fill and a border.
+
+**Filters and background.** A layer's `filter` is one or more Vega-Lite field
+predicates, all required. `background` (points only) expands at resolve into
+a layer underneath with constant styling and the filter negated
+(`not: {and: ...}` in Vega-Lite), replacing `spatPlot2D()`'s
+`select_*` / `show_other_cells`. Scale domains, and so legends and gradient
+ranges, cover only the rows drawn; category colours are assigned over every
+level first, so a level keeps its colour when a filter changes.
+
+**Endings.** `"ggplot"` returns through `plot_output_handler()`.
+`asVegaLite()` writes data inline, as JSON files beside the spec (relative
+URLs, which resolve against the page that loads the spec), or not at all.
+Vega-Lite has no violin mark: a violin is a density transform per group drawn
+as an area, faceted by group, so a spec holding one is a single layer.
+Marks an engine cannot draw are refused before resolving, so they cost no
+fetch.
+
+**fastplotR takes mapped colours, not scales.** `"fastplotR"` hands
+fastplotR's `sp_` API explicit points and text with one colour per row,
+mapped from the resolved scales exactly as the ggplot engine maps them, so
+the two agree point for point; the legend or colour bar is built from the
+same scale. Which renderer draws (grid, or Rust past a visible-size
+threshold) is left to fastplotR's `backend = "auto"`, and guide placement to
+its defaults. Channels fastplotR has no equivalent for (mapped size or
+opacity, point borders, facets, a plot title) are refused, not dropped.
+
+**When points rasterize** follows fastplotR's `backend = "auto"`: one switch
+for the whole plot, on the points it actually draws (after filters, background
+included), at a threshold from an option (`giotto.plot_raster_threshold`,
+1e5), overridable per call (`engine_param$points`), and reported when it
+fires. 1e5 is where a PNG costs the same either way; a vector PDF of that
+many points is already ~5.5 MB against ~0.9 MB rasterized. The fastplotR
+engine leaves the decision to fastplotR. Rasterized points are plain dots, so
+a border, a shape or a mapped size is refused rather than dropped.
+
+**Not yet covered:** image and network layers; polygons on the fastplotR
+engine (waits on fastplotR reading the Vega-Lite profile); one layer drawing
+from two spatial units (`unit_join`); aggregation transforms (e.g.
+cluster-centre labels); `giottoMulti`. Prior sketches of the same idea live on the
+unmerged `comp2` (`gplotData`, layer classes) and `scatter` (input sorting)
+branches.
 
 ## Design Decisions
 
