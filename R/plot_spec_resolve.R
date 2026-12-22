@@ -646,7 +646,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
 .spec_window_keys <- function(ds) {
     for (i in 1:2) {
         ds$keys[[.spec_window_cols[[i]]]] <- list(
-            feats = c("sdimx", "sdimy")[[i]],
+            feats = c("x_index", "y_index")[[i]],
             spat_unit = ds$spat_unit, feat_type = ds$feat_type
         )
     }
@@ -680,14 +680,14 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
 
 .spec_centroid_range <- function(gobject, units, view, space) {
     r <- vapply(units, function(su) {
-        x <- spatValues(gobject, c("sdimx", "sdimy"), spat_unit = su,
+        x <- spatValues(gobject, c("x_index", "y_index"), spat_unit = su,
             view = view, space = space, verbose = FALSE,
             output = getOption("giotto.plot_carrier", "duckdb"))
         q <- dplyr::summarise(x,
-            x0 = min(.data$sdimx, na.rm = TRUE),
-            x1 = max(.data$sdimx, na.rm = TRUE),
-            y0 = min(.data$sdimy, na.rm = TRUE),
-            y1 = max(.data$sdimy, na.rm = TRUE))
+            x0 = min(.data$x_index, na.rm = TRUE),
+            x1 = max(.data$x_index, na.rm = TRUE),
+            y0 = min(.data$y_index, na.rm = TRUE),
+            y1 = max(.data$y_index, na.rm = TRUE))
         unlist(dplyr::collect(q)[1L, ])
     }, numeric(4L))
     c(min(r[1L, ]), max(r[2L, ]), min(r[3L, ]), max(r[4L, ]))
@@ -704,11 +704,11 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     })))
     if (!length(polys)) return(0)
     r <- max(vapply(polys, function(p) {
-        sv <- getPolygonInfo(gobject, name = p,
-            return_giottoPolygon = TRUE, verbose = FALSE)@spatVector
-        if (inherits(sv, "SpatVector")) {
-            # no CRS on Giotto polygons; the area is planar either way
-            a <- suppressWarnings(terra::expanse(sv))
+        gp <- getPolygonInfo(gobject, name = p,
+            return_giottoPolygon = TRUE, verbose = FALSE)
+        sv <- gp@geometry
+        if (data.table::is.data.table(sv)) {
+            a <- terra::expanse(gp, output = "vector")
             return(sqrt(max(a, na.rm = TRUE) / pi))
         }
         r <- if (methods::.hasSlot(sv, "params")) sv@params$max_poly_radius
@@ -730,7 +730,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
 .spec_space_scale <- function(gobject, space, n = 200L) {
     if (is.null(space)) return(1)
     read <- function(space) {
-        spatValues(gobject, c("sdimx", "sdimy"), space = space,
+        spatValues(gobject, c("x_index", "y_index"), space = space,
             verbose = FALSE,
             output = getOption("giotto.plot_carrier", "duckdb"))
     }
@@ -741,7 +741,7 @@ resolveSpec <- function(spec, gobject, spat_unit = NULL, feat_type = NULL,
     sp <- data.table::as.data.table(dplyr::collect(
         dplyr::filter(sp, .data[[id]] %in% !!ids)))
     sp <- sp[match(ids, sp[[id]])]
-    xy <- c("sdimx", "sdimy")
+    xy <- c("x_index", "y_index")
     # a multi's IDs are `<sample>::<id>`
     smp <- ifelse(grepl("::", ids, fixed = TRUE), sub("::.*$", "", ids), "")
     ratios <- unlist(lapply(split(seq_along(ids), smp), function(i) {

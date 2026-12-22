@@ -559,13 +559,13 @@ test_that("a window reads the cells around it and spans the plot", {
 
     # the legend lists what is centred in the window
     xy <- merge(
-        data.table::as.data.table(spatValues(g, c("sdimx", "sdimy"),
+        data.table::as.data.table(spatValues(g, c("x_index", "y_index"),
             verbose = FALSE)),
         data.table::as.data.table(spatValues(g, "leiden_clus",
             verbose = FALSE)),
         by = "cell_ID")
-    inside <- xy[sdimx >= 4000 & sdimx <= 5000 &
-        sdimy >= -4500 & sdimy <= -3500]
+    inside <- xy[x_index >= 4000 & x_index <= 5000 &
+        y_index >= -4500 & y_index <= -3500]
     expect_setequal(r$scales$color$domain,
         as.character(unique(inside$leiden_clus)))
     # with the colours they have unwindowed
@@ -584,8 +584,8 @@ test_that("an open side of the window spans the data", {
     skip_if_no_mini()
     g <- .spec_mini()
     r <- .resolve(g, .spatial(), xlim = c(4000, 5000))
-    xy <- spatValues(g, c("sdimx", "sdimy"), verbose = FALSE)
-    expect_equal(r$window[3:4], range(xy$sdimy))
+    xy <- spatValues(g, c("x_index", "y_index"), verbose = FALSE)
+    expect_equal(r$window[3:4], range(xy$y_index))
 })
 
 test_that("outlines crossing the window edge are read and clipped", {
@@ -597,14 +597,14 @@ test_that("outlines crossing the window edge are read and clipped", {
     s <- plotSpec(coord = "fixed") + specLayer("polygon", color = "leiden_clus")
     r <- .resolve(g, s, spat_unit = "aggregate", ext = w)
 
-    xy <- data.table::as.data.table(spatValues(g, c("sdimx", "sdimy"),
+    xy <- data.table::as.data.table(spatValues(g, c("x_index", "y_index"),
         spat_unit = "aggregate", verbose = FALSE))
     drawn <- xy[cell_ID %in% .spec_drawn(r, r$layers[[1L]])$cell_ID]
-    centred <- drawn$sdimx >= w[1] & drawn$sdimx <= w[2] &
-        drawn$sdimy >= w[3] & drawn$sdimy <= w[4]
+    centred <- drawn$x_index >= w[1] & drawn$x_index <= w[2] &
+        drawn$y_index >= w[3] & drawn$y_index <= w[4]
     # every cell centred inside, plus margin cells reaching in
-    expect_identical(sum(centred), nrow(xy[sdimx >= w[1] & sdimx <= w[2] &
-        sdimy >= w[3] & sdimy <= w[4]]))
+    expect_identical(sum(centred), nrow(xy[x_index >= w[1] & x_index <= w[2] &
+        y_index >= w[3] & y_index <= w[4]]))
     expect_gt(sum(!centred), 0L)
 
     b <- ggplot2::ggplot_build(renderSpec(r))
@@ -632,7 +632,7 @@ test_that("a window applies to what a view selected", {
     g <- crop(g, c(3000, 4500, -6000, 0), view = "left")
     s <- .spatial()
     r <- .resolve(g, s, view = "left", xlim = c(4000, 5000))
-    x <- .spec_drawn(r, r$layers[[1L]])$sdimx
+    x <- .spec_drawn(r, r$layers[[1L]])$x_index
     expect_true(all(x <= 4500))
     expect_identical(giottoViews(g), "left")
 })
