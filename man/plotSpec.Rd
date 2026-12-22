@@ -100,7 +100,7 @@ on.
 Components are combined with \code{+}:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{plotSpec() +
-    specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+    specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 }\if{html}{\out{</div>}}
 
 The vocabulary follows Vega-Lite: marks, encoding channels, field
@@ -121,7 +121,7 @@ types (\code{quantitative}, \code{nominal}, \code{ordinal}) and scale types.
 
 Channels are \code{x}, \code{y}, \code{color}, \code{fill}, \code{stroke}, \code{strokeWidth}, \code{size},
 \code{opacity}, \code{shape}, \code{text} and \code{geom} (polygons). As in \code{\link[ggplot2:aes]{ggplot2::aes()}},
-a bare name is data: \code{x = sdimx} looks up \code{sdimx} in the object and never
+a bare name is data: \code{x = x_index} looks up \code{x_index} in the object and never
 reads a variable of that name. Inject a variable's value with \verb{!!}
 (\code{color = !!my_colors}). Other inputs are evaluated, and each channel
 takes one of:
@@ -159,7 +159,7 @@ with \code{geom = specField("geom", poly_info = "nucleus")}.
 g <- GiottoData::loadGiottoMini("visium")
 
 s <- plotSpec(coord = "fixed") +
-    specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus",
+    specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus",
         size = 1)
 s
 

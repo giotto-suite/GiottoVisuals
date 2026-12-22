@@ -86,7 +86,7 @@ For the spec as Vega-Lite, see \code{\link[=asVegaLite]{asVegaLite()}}; for the 
 \examples{
 g <- GiottoData::loadGiottoMini("visium")
 s <- plotSpec(coord = "fixed") +
-    specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+    specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 
 renderSpec(s, g)
 

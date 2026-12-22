@@ -8,7 +8,7 @@ skip_if_no_mini <- function() skip_if_not_installed("GiottoData")
 
 .spatial <- function(...) {
     plotSpec(coord = "fixed") +
-        specLayer("point", x = "sdimx", y = "sdimy", ...)
+        specLayer("point", x = "x_index", y = "y_index", ...)
 }
 
 
@@ -16,7 +16,7 @@ skip_if_no_mini <- function() skip_if_not_installed("GiottoData")
 
 test_that("channels are sorted into fields, constants and vectors", {
     l <- specLayer("bar",
-        x = "sdimx", color = "red", size = 2, opacity = I(0.5),
+        x = "x_index", color = "red", size = 2, opacity = I(0.5),
         fill = c(a = 1, b = 2),
         y = GiottoClass::svkey("Dim.2", dim_reduction_to_use = "umap")
     )
@@ -37,9 +37,9 @@ test_that("channels are sorted into fields, constants and vectors", {
 })
 
 test_that("bare names are fields, never variables; !! injects", {
-    sdimx <- 1:3 # must not leak in
-    l <- specLayer("point", x = sdimx, y = sdimy, color = leiden_clus)
-    expect_identical(l$encoding$x$field$feats, "sdimx")
+    x_index <- 1:3 # must not leak in
+    l <- specLayer("point", x = x_index, y = y_index, color = leiden_clus)
+    expect_identical(l$encoding$x$field$feats, "x_index")
     expect_identical(l$encoding$color$kind, "field")
 
     # a colour name written bare is data, not a colour
@@ -62,14 +62,14 @@ test_that("bare names resolve against the object", {
     skip_if_no_mini()
     g <- .spec_mini()
     s <- plotSpec() +
-        specLayer("point", x = sdimx, y = sdimy, color = leiden_clus)
+        specLayer("point", x = x_index, y = y_index, color = leiden_clus)
     expect_named(.resolve(g, s)$data[[1]],
-        c("cell_ID", "sdimx", "sdimy", "leiden_clus"))
+        c("cell_ID", "x_index", "y_index", "leiden_clus"))
 })
 
 test_that("bad channels are rejected where they are written", {
     expect_error(specLayer("point", colour = "a"), "unknown channel")
-    expect_error(specLayer("point", "sdimx"), "must be named")
+    expect_error(specLayer("point", "x_index"), "must be named")
     expect_error(specLayer("point", color = c(1, 2)), "named by")
     expect_error(specLayer("point", x = "a", filter = list(field = "b")),
         "exactly one of")
@@ -104,12 +104,12 @@ test_that("one table per scope, with shared lookups sharing a column", {
     skip_if_no_mini()
     g <- .spec_mini()
     s <- .spatial(color = "leiden_clus") +
-        specLayer("text", x = "sdimx", y = "sdimy", text = "leiden_clus")
+        specLayer("text", x = "x_index", y = "y_index", text = "leiden_clus")
     r <- .resolve(g, s)
 
     expect_named(r$data, "data_cell_rna")
     expect_named(r$data$data_cell_rna,
-        c("cell_ID", "sdimx", "sdimy", "leiden_clus"))
+        c("cell_ID", "x_index", "y_index", "leiden_clus"))
     expect_identical(r$layers[[2]]$encoding$text$column, "leiden_clus")
 })
 
@@ -152,7 +152,7 @@ test_that("a view narrows every lookup", {
     full <- .resolve(g, s)$data[[1]]
     left <- .resolve(g, s, view = "left")$data[[1]]
     expect_lt(nrow(left), nrow(full))
-    expect_true(all(left$sdimx <= mean(e[1:2])))
+    expect_true(all(left$x_index <= mean(e[1:2])))
 })
 
 test_that("scope defaults: field > call > active", {
@@ -168,8 +168,8 @@ test_that("scope defaults: field > call > active", {
 
     # a field's own location wins over the call
     s2 <- plotSpec() + specLayer("point",
-        x = specField("sdimx", spat_unit = "z1"),
-        y = specField("sdimy", spat_unit = "z1"))
+        x = specField("x_index", spat_unit = "z1"),
+        y = specField("y_index", spat_unit = "z1"))
     expect_named(.resolve(g, s2, spat_unit = "aggregate")$data, "data_z1_rna")
 })
 
@@ -214,7 +214,7 @@ test_that("conflicting types on one channel are an error", {
     skip_if_no_mini()
     g <- .spec_mini()
     s <- .spatial(color = "leiden_clus") +
-        specLayer("point", x = "sdimx", y = "sdimy", color = "Gna12")
+        specLayer("point", x = "x_index", y = "y_index", color = "Gna12")
     expect_error(.resolve(g, s), "mapped as both")
 })
 
@@ -225,7 +225,7 @@ test_that("ggplot output renders, filtered and faceted", {
     skip_if_no_mini()
     g <- .spec_mini()
     s <- plotSpec(facet = specFacet("leiden_clus", ncol = 3)) +
-        specLayer("point", x = "sdimx", y = "sdimy", color = "Gna12",
+        specLayer("point", x = "x_index", y = "y_index", color = "Gna12",
             filter = list(field = "leiden_clus", oneOf = c(1, 2)))
     p <- suppressMessages(renderSpec(s, g,
         show_plot = FALSE, save_plot = FALSE, return_plot = TRUE))
@@ -277,7 +277,7 @@ test_that("filters AND their predicates; background draws the rest", {
     s <- .spatial(color = "leiden_clus",
         filter = list(
             list(field = "leiden_clus", oneOf = c(1, 2, 3)),
-            list(field = "sdimx", lt = 5000)
+            list(field = "x_index", lt = 5000)
         ),
         background = list(opacity = 0.3))
     r <- .resolve(g, s)
@@ -286,7 +286,7 @@ test_that("filters AND their predicates; background draws the rest", {
 
     b <- ggplot2::ggplot_build(renderSpec(r))$data
     d <- r$data[[1]]
-    fg <- d$leiden_clus %in% 1:3 & d$sdimx < 5000
+    fg <- d$leiden_clus %in% 1:3 & d$x_index < 5000
     expect_identical(nrow(b[[2]]), sum(fg))
     expect_identical(nrow(b[[1]]), sum(!fg))
     expect_true(all(b[[1]]$fill == "lightgrey" & b[[1]]$alpha == 0.3))
@@ -317,7 +317,7 @@ test_that("two channels landing on one ggplot scale is an error", {
     skip_if_no_mini()
     g <- .spec_mini()
     s <- .spatial(stroke = "leiden_clus") +
-        specLayer("text", x = "sdimx", y = "sdimy", text = "leiden_clus",
+        specLayer("text", x = "x_index", y = "y_index", text = "leiden_clus",
             color = "Gna12")
     expect_error(renderSpec(.resolve(g, s)), "through one `colour` scale")
 })

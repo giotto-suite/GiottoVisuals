@@ -49,7 +49,7 @@
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec(coord = "fixed") +
-#'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+#'     specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 #'
 #' renderSpec(s, g)
 #'
@@ -692,7 +692,7 @@ renderSpec <- function(spec,
 #' @examples
 #' g <- GiottoData::loadGiottoMini("visium")
 #' s <- plotSpec(coord = "fixed") +
-#'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+#'     specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 #' vl <- asVegaLite(s, g)
 #' vl
 #' @export

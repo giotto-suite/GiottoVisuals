@@ -46,7 +46,7 @@
 #'
 #' ```
 #' plotSpec() +
-#'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+#'     specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 #' ```
 #'
 #' The vocabulary follows Vega-Lite: marks, encoding channels, field
@@ -62,7 +62,7 @@
 #' @section Channels:
 #' Channels are `x`, `y`, `color`, `fill`, `stroke`, `strokeWidth`, `size`,
 #' `opacity`, `shape`, `text` and `geom` (polygons). As in [ggplot2::aes()],
-#' a bare name is data: `x = sdimx` looks up `sdimx` in the object and never
+#' a bare name is data: `x = x_index` looks up `x_index` in the object and never
 #' reads a variable of that name. Inject a variable's value with `!!`
 #' (`color = !!my_colors`). Other inputs are evaluated, and each channel
 #' takes one of:
@@ -96,7 +96,7 @@
 #' g <- GiottoData::loadGiottoMini("visium")
 #'
 #' s <- plotSpec(coord = "fixed") +
-#'     specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus",
+#'     specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus",
 #'         size = 1)
 #' s
 #'

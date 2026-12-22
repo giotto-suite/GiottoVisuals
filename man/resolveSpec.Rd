@@ -47,7 +47,7 @@ The result is independent of the engine that will draw it. Pass it to
 \examples{
 g <- GiottoData::loadGiottoMini("visium")
 s <- plotSpec() +
-    specLayer("point", x = "sdimx", y = "sdimy", color = "leiden_clus")
+    specLayer("point", x = "x_index", y = "y_index", color = "leiden_clus")
 r <- resolveSpec(s, g)
 r
 r$data
